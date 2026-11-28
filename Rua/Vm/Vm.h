@@ -5,6 +5,89 @@
 #include <stdlib.h>
 #include <string.h>
 
+#define RegisterCount 65536
+#define RuaOk 1
+#define RuaFail 0
+
+#define Crash(...)                                                             \
+  do {                                                                         \
+    fflush(stdout);                                                            \
+    fprintf(stderr,                                                            \
+            "\x1b[38;2;255;100;100mRua:\x1b[0m %s:%d: "                        \
+            "\x1b[31mError:\x1b[0m ",                                          \
+            FileName, Row);                                                    \
+    fprintf(stderr, __VA_ARGS__);                                              \
+    fputc('\n', stderr);                                                       \
+    exit(1);                                                                   \
+  } while (0)
+
+enum {
+  RegisterNil,
+  RegisterBoolean,
+  RegisterNumber,
+  RegisterString,
+  RegisterTable
+};
+
+typedef struct Table Table;
+
+typedef struct {
+  int Kind;
+
+  union {
+    int Boolean;
+    double Number;
+    char *String;
+    Table *Table;
+  } Value;
+} RegisterType;
+
+typedef struct {
+  RegisterType Key;
+  RegisterType Value;
+} TableEntry;
+
+struct Table {
+  TableEntry *Entries;
+  size_t Count;
+  size_t Capacity;
+};
+
+typedef struct {
+  char *Name;
+  uint32_t Pc;
+} RuaFunction;
+
+typedef struct {
+  RegisterType *Registers;
+
+  const unsigned char *Bytecode;
+  size_t BytecodeSize;
+
+  uint32_t Pc;   // Instruction position
+  size_t Cursor; // Byte position
+
+  size_t *InstructionOffsets;
+  uint32_t InstructionCount;
+
+  char **Constants;
+  uint32_t ConstantCount;
+
+  RegisterType *DataStack;
+  size_t DataStackCount;
+  size_t DataStackCapacity;
+
+  RegisterType *CallStack;
+  size_t CallStackCount;
+  size_t CallStackCapacity;
+
+  RuaFunction *Functions;
+  size_t FunctionCount;
+  size_t FunctionCapacity;
+
+  int Running;
+} State;
+
 enum {
   OpLoadConstant = 1,
   OpLoadNumber = 2,
@@ -26,6 +109,7 @@ enum {
   OpGetPc = 18,
   OpFile = 19,
   OpRow = 20,
+
   OpAdd = 21,
   OpSubtract = 22,
   OpMultiply = 23,
@@ -45,47 +129,12 @@ enum {
   OpLessThanOrEqual = 37,
   OpGreaterThan = 38,
   OpGreaterThanOrEqual = 39,
+
   OpBitwiseNot = 40,
   OpNegate = 41,
   OpLength = 42,
   OpNot = 43
 };
-
-#define RegisterCount 65536
-#define RuaOk 1
-#define RuaFail 0
-
-#define Crash(...)                                                             \
-  do {                                                                         \
-    fflush(stdout);                                                            \
-    fprintf(stderr,                                                            \
-            "\x1b[38;2;255;100;100mRua:\x1b[0m %s:%d: "                        \
-            "\x1b[31mError:\x1b[0m ",                                          \
-            FileName, Row);                                                    \
-    fprintf(stderr, __VA_ARGS__);                                              \
-    fputc('\n', stderr);                                                       \
-    exit(1);                                                                   \
-  } while (0)
-
-enum { RegisterInteger, RegisterNumber, RegisterPointer };
-
-typedef struct {
-  int Kind;
-  union {
-    void *Pointer;
-    int32_t Integer;
-    float Number;
-  } Value;
-} RegisterType;
-
-typedef struct {
-  RegisterType Registers[RegisterCount];
-  const unsigned char *Bytecode;
-  size_t BytecodeSize;
-  size_t Pc;
-  char **Constants;
-  int ConstantCount;
-} State;
 
 extern const char *FileName;
 extern int Row;
@@ -95,5 +144,6 @@ int VmReadUint16(State *Vm, uint16_t *Result);
 int VmReadUint32(State *Vm, uint32_t *Result);
 int VmReadFloat32(State *Vm, float *Result);
 int VmReadConstant(State *Vm, char **Result);
-void VmCheckRegister(State *Vm, uint16_t Register);
+int VmLoad(State *Vm);
 int VmRun(State *Vm);
+void VmDestroy(State *Vm);

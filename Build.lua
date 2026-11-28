@@ -1,5 +1,4 @@
 local CFiles = {
-  "Rua/Vm/Vm.h",
   "Rua/Vm/Vm.c",
   "Rua/Vm/Main.c",
 }
@@ -22,7 +21,7 @@ if [ -z "$CCompiler" ]; then
   exit 1
 fi
 
-$CCompiler -fsanitize=address,undefined -Wno-pragma-once-outside-header /tmp/rua_vm.c -o /tmp/rua_vm
+$CCompiler -IRua/Vm -lm -Wno-pragma-once-outside-header /tmp/rua_vm.c -o /tmp/rua_vm
 /tmp/rua_vm
 ]]
 

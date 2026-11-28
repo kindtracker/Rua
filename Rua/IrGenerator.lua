@@ -81,12 +81,14 @@ local Isa = {
     Arguments = {
       { Name = "Source", Type = "Register" },
       { Name = "Key", Type = "Register" },
+      { Name = "Destination", Type = "Register" },
     },
   },
   ["NewIndex"] = {
     Opcode = 9,
     Arguments = {
       { Name = "Source", Type = "Register" },
+      { Name = "Key", Type = "Register" },
       { Name = "Value", Type = "Register" },
     },
   },
@@ -388,7 +390,8 @@ function IrGenerator:GenerateFunction(State, Ast)
 
     IrGenerator.Ir = {
       [1] = "Pop",
-      [2] = ArgumentRegister,
+      [2] = 1,
+      [3] = ArgumentRegister,
     }
     IrGenerator:NewIr(State)
   end
@@ -501,7 +504,7 @@ function IrGenerator:GenerateBinary(State, Ast)
   local Opcode = Operators[Ast.Operator] or "Unknown"
 
   IrGenerator.Ir = {
-    [1] = "Any." .. Opcode,
+    [1] = Opcode,
     [2] = LeftRegister,
     [3] = RightRegister,
     [4] = ResultRegister,
@@ -526,7 +529,7 @@ function IrGenerator:GenerateUnary(State, Ast)
   local Opcode = Operators[Ast.Operator] or "Unknown"
 
   IrGenerator.Ir = {
-    [1] = "Any." .. Opcode,
+    [1] = Opcode,
     [2] = OperandRegister,
     [3] = ResultRegister,
   }
@@ -811,6 +814,34 @@ function IrGenerator:Generate(State, Ast)
   end
 end
 
+function IrGenerator:ResolveLabels(State)
+  local Labels = {}
+
+  for Pc, Ir in ipairs(IrGenerator.Program) do
+    if Labels[Ir[0]] == nil then
+      Labels[Ir[0]] = Pc
+    end
+  end
+
+  for _, Ir in ipairs(IrGenerator.Program) do
+    local IsaIr = Isa[Ir[1]]
+
+    for Idx = 2, #Ir do
+      local IsaArgument = IsaIr.Arguments[Idx - 1]
+
+      if IsaArgument.Type == "Label" then
+        local Label = Labels[Ir[Idx]]
+
+        if Label == nil then
+          Logger:FatalAssert(State, "InternalError", "Unresolved label: %s", Ir[Idx])
+        end
+
+        Ir[Idx] = Label
+      end
+    end
+  end
+end
+
 function IrGenerator:GenerateIr(State)
   local FileConstant = IrGenerator:AddConstant(State.File.Name)
   IrGenerator.Ir = {
@@ -839,6 +870,8 @@ function IrGenerator:GenerateIr(State)
       IrGenerator:MarkRegisterNotUsed(State, ResultRegister)
     end
   end
+
+  IrGenerator:ResolveLabels(State)
 
   State.Program = {
     Ir = IrGenerator.Program,
@@ -1075,7 +1108,6 @@ function BytecodeGenerator:Generate(State, Command)
       Argument = Argument - 1
       BytecodeGenerator:WriteUint32(State, Argument)
     elseif IsaArgument.Type == "Label" then
-      -- TODO: Resolve labels
       BytecodeGenerator:WriteUint32(State, Argument)
     elseif IsaArgument.Type == "Register" then
       Argument = Argument - 1
