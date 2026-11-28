@@ -5,29 +5,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define RegisterCount 65536
-#define RuaOk 1
-#define RuaFail 0
-
-#define Crash(...)                                                             \
-  do {                                                                         \
-    fflush(stdout);                                                            \
-    fprintf(stderr,                                                            \
-            "\x1b[38;2;255;100;100mRua:\x1b[0m %s:%d: "                        \
-            "\x1b[31mError:\x1b[0m ",                                          \
-            FileName, Row);                                                    \
-    fprintf(stderr, __VA_ARGS__);                                              \
-    fputc('\n', stderr);                                                       \
-    exit(1);                                                                   \
-  } while (0)
-
-typedef struct {
-  double Registers[RegisterCount];
-  const unsigned char *Bytecode;
-  size_t BytecodeSize;
-  size_t Pc;
-} State;
-
 enum {
   OpLoadConstant = 1,
   OpLoadNumber = 2,
@@ -74,6 +51,42 @@ enum {
   OpNot = 43
 };
 
+#define RegisterCount 65536
+#define RuaOk 1
+#define RuaFail 0
+
+#define Crash(...)                                                             \
+  do {                                                                         \
+    fflush(stdout);                                                            \
+    fprintf(stderr,                                                            \
+            "\x1b[38;2;255;100;100mRua:\x1b[0m %s:%d: "                        \
+            "\x1b[31mError:\x1b[0m ",                                          \
+            FileName, Row);                                                    \
+    fprintf(stderr, __VA_ARGS__);                                              \
+    fputc('\n', stderr);                                                       \
+    exit(1);                                                                   \
+  } while (0)
+
+enum { RegisterInteger, RegisterNumber, RegisterPointer };
+
+typedef struct {
+  int Kind;
+  union {
+    void *Pointer;
+    int32_t Integer;
+    float Number;
+  } Value;
+} RegisterType;
+
+typedef struct {
+  RegisterType Registers[RegisterCount];
+  const unsigned char *Bytecode;
+  size_t BytecodeSize;
+  size_t Pc;
+  char **Constants;
+  int ConstantCount;
+} State;
+
 extern const char *FileName;
 extern int Row;
 
@@ -81,4 +94,6 @@ int VmReadUint8(State *Vm, uint8_t *Result);
 int VmReadUint16(State *Vm, uint16_t *Result);
 int VmReadUint32(State *Vm, uint32_t *Result);
 int VmReadFloat32(State *Vm, float *Result);
+int VmReadConstant(State *Vm, char **Result);
+void VmCheckRegister(State *Vm, uint16_t Register);
 int VmRun(State *Vm);

@@ -1072,10 +1072,13 @@ function BytecodeGenerator:Generate(State, Command)
     local Argument = Command[Idx]
 
     if IsaArgument.Type == "Constant" then
+      Argument = Argument - 1
       BytecodeGenerator:WriteUint32(State, Argument)
     elseif IsaArgument.Type == "Label" then
+      -- TODO: Resolve labels
       BytecodeGenerator:WriteUint32(State, Argument)
     elseif IsaArgument.Type == "Register" then
+      Argument = Argument - 1
       BytecodeGenerator:WriteUint16(State, Argument)
     elseif IsaArgument.Type == "Boolean" then
       BytecodeGenerator:WriteUint8(State, Argument)

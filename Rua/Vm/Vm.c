@@ -2,6 +2,10 @@ const char *FileName = "<Anonymous>";
 int Row = 1;
 
 int VmReadUint8(State *Vm, uint8_t *Result) {
+  if (Vm->Pc >= Vm->BytecodeSize) {
+    Crash("Unexpected end of bytecode");
+  }
+
   *Result = Vm->Bytecode[Vm->Pc++];
   return RuaOk;
 }
@@ -39,6 +43,24 @@ int VmReadFloat32(State *Vm, float *Result) {
   return RuaOk;
 }
 
+int VmReadConstant(State *Vm, char **Result) {
+  uint32_t Id;
+  VmReadUint32(Vm, &Id);
+
+  if (Id >= (uint32_t)Vm->ConstantCount) {
+    Crash("Invalid constant index: %u", Id);
+  }
+
+  *Result = Vm->Constants[Id];
+  return RuaOk;
+}
+
+void VmCheckRegister(State *Vm, uint16_t Register) {
+  if (Register >= RegisterCount) {
+    Crash("Invalid register index: %u", Register);
+  }
+}
+
 int VmRun(State *Vm) {
   while (Vm->Pc < Vm->BytecodeSize) {
     uint8_t Opcode;
@@ -52,7 +74,10 @@ int VmRun(State *Vm) {
       VmReadFloat32(Vm, &Number);
       VmReadUint16(Vm, &Destination);
 
-      Vm->Registers[Destination] = Number;
+      VmCheckRegister(Vm, Destination);
+
+      Vm->Registers[Destination].Kind = RegisterNumber;
+      Vm->Registers[Destination].Value.Number = Number;
       break;
     }
 
@@ -63,13 +88,49 @@ int VmRun(State *Vm) {
       VmReadUint16(Vm, &Source);
       VmReadUint16(Vm, &Destination);
 
+      VmCheckRegister(Vm, Source);
+      VmCheckRegister(Vm, Destination);
+
       Vm->Registers[Destination] = Vm->Registers[Source];
+      break;
+    }
+
+    case OpFile: {
+      char *Name;
+      VmReadConstant(Vm, &Name);
+
+      FileName = Name;
+      break;
+    }
+
+    case OpRow: {
+      float Number;
+      VmReadFloat32(Vm, &Number);
+
+      Row = (int)Number;
+      break;
+    }
+
+    case OpDeclarationVariable:
+    case OpDeclarationFunction:
+      break;
+
+    case OpLoadConstant: {
+      char *Constant;
+      VmReadConstant(Vm, &Constant);
+
+      uint16_t Destination;
+      VmReadUint16(Vm, &Destination);
+
+      VmCheckRegister(Vm, Destination);
+
+      Vm->Registers[Destination].Kind = RegisterPointer;
+      Vm->Registers[Destination].Value.Pointer = Constant;
       break;
     }
 
     default:
       Crash("Unknown opcode: %u", Opcode);
-      break;
     }
   }
 
