@@ -81,7 +81,7 @@ local Isa = {
     Arguments = {
       { Name = "Source", Type = "Register" },
       { Name = "Key", Type = "Register" },
-      { Name = "Destination", Type = "Register" },
+      { Name = "Result", Type = "Register" },
     },
   },
   ["NewIndex"] = {
@@ -842,7 +842,7 @@ function IrGenerator:ResolveLabels(State)
   end
 end
 
-function IrGenerator:GenerateIr(State)
+function IrGenerator:GenerateIr(State, GenerateLuaIr)
   local FileConstant = IrGenerator:AddConstant(State.File.Name)
   IrGenerator.Ir = {
     [1] = "File",
@@ -871,12 +871,16 @@ function IrGenerator:GenerateIr(State)
     end
   end
 
-  IrGenerator:ResolveLabels(State)
-
   State.Program = {
     Ir = IrGenerator.Program,
     Constants = IrGenerator.Constants,
   }
+
+  if GenerateLuaIr then
+    GenerateLuaIr(Rua, State)
+  end
+
+  IrGenerator:ResolveLabels(State)
 end
 
 function LuaIrGenerator:GenerateArguments(Symbols, Ir)
@@ -960,7 +964,8 @@ function LuaIrGenerator:Generate(State)
 
   for _, Ir in ipairs(State.Program.Ir) do
     if Ir[1] == "Declaration.Function" then
-      Symbols[IrGenerator.FunctionNamespace][Ir[2]] = Ir[3]
+      local FunctionName = IrGenerator.Constants[Ir[3]]
+      Symbols[IrGenerator.FunctionNamespace][Ir[2]] = FunctionName
     elseif Ir[1] == "Declaration.Variable" then
       Symbols[IrGenerator.VariableNamespace][Ir[2]] = Ir[3]
     end

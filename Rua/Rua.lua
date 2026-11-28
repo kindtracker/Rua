@@ -162,6 +162,8 @@
 local Rua = {}
 Rua.Version = "0.2.0" -- TODO: Need to bump version
 
+_G.Rua = Rua
+
 local Ansi = {
   Reset = "\27[0m",
   Yellow = "\27[33m",
@@ -259,12 +261,17 @@ function Rua:Desugar(State)
 end
 
 function Rua:GenerateIr(State)
+  local GenerateLuaIr
+  if Rua._DevMode then
+    GenerateLuaIr = Rua.GenerateLuaIr
+  end
+
   IrGenerator:Reset(State)
-  IrGenerator:GenerateIr(State)
+  IrGenerator:GenerateIr(State, GenerateLuaIr)
 end
 
 function Rua:GenerateLuaIr(State)
-  LuaIrGenerator:Generate(State)
+  LuaIrGenerator:Generate(State, GenerateLuaIr)
 end
 
 function Rua:GenerateBytecode(State)
@@ -316,8 +323,6 @@ function Rua:Compile(State, FileName)
 
   Rua:GenerateIr(State)
   if Rua._DevMode then
-    Rua:GenerateLuaIr(State)
-
     local IrFile = io.open("Dev/Ir.lua", "w")
     IrFile:write(State.LuaIr)
     IrFile:close()
