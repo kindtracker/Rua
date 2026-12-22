@@ -152,14 +152,21 @@ local Isa = {
       { Name = "Offset", Type = "Number" },
     },
   },
-  ["File"] = {
+  ["Get.Function"] = {
     Opcode = 19,
+    Arguments = {
+      { Name = "Destination", Type = "Register" },
+      { Name = "Offset", Type = "Number" },
+    },
+  },
+  ["File"] = {
+    Opcode = 20,
     Arguments = {
       { Name = "File", Type = "Constant" },
     },
   },
   ["Row"] = {
-    Opcode = 20,
+    Opcode = 21,
     Arguments = {
       { Name = "Value", Type = "Number" },
     },
