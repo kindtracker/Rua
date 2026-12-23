@@ -14,6 +14,45 @@ local BaseDigits = "0123456789"
 local BaseOperators = "=<>!&|+-*/^%"
 local BaseQuotes = "\"'"
 local Whitespace = "\n\t\r "
+local Keywords = {
+  "auto",
+  "break",
+  "case",
+  "char",
+  "const",
+  "continue",
+  "default",
+  "do",
+  "double",
+  "else",
+  "enum",
+  "extern",
+  "float",
+  "for",
+  "goto",
+  "if",
+  "inline",
+  "int",
+  "long",
+  "register",
+  "restrict",
+  "return",
+  "short",
+  "signed",
+  "sizeof",
+  "static",
+  "struct",
+  "switch",
+  "typedef",
+  "union",
+  "unsigned",
+  "void",
+  "volatile",
+  "while",
+  "_Bool",
+  "_Complex",
+  "_Imaginary",
+}
 
 local Keywords = {}
 
@@ -102,7 +141,9 @@ function Tokenizer:Tokenize(State)
       local End = Tokenizer.Index - 1
 
       local Ident = State.File.Content:sub(Start, End)
-      Tokenizer:NewToken(State, "Ident", Ident)
+      local IsKeyword = TableHasString(Keywords, Ident)
+
+      Tokenizer:NewToken(State, IsKeyword and "Keyword" or "Ident", Ident)
       Tokenizer:Advance(State, 1)
     elseif StringHasLetter(BasePunct, Tokenizer.Character) then
       local Punct = Tokenizer.Character
@@ -146,13 +187,24 @@ function Tokenizer:Tokenize(State)
     elseif StringHasLetter(BaseDigits, Tokenizer.Character) then
       local Start = Tokenizer.Index - 1
       local HasDot = false
+      local FirstDigit = Tokenizer.Character
+      local Base = 10
 
       while StringHasLetter(BaseDigits, Tokenizer.Character) do
         Tokenizer:Advance(State, 1)
 
-        -- TODO: Handle hex and octal
-
-        if Tokenizer.Character == "." then
+        if FirstDigit == "0" then
+          if Tokenizer.Character:lower() == "x" then
+            Base = 16
+            Start = Tokenizer.Index + 1
+          elseif Tokenizer.Character:lower() == "o" then
+            Base = 8
+            Start = Tokenizer.Index + 1
+          end
+        elseif FirstDigit == "o" then
+          Base = 8
+          Start = Tokenizer.Index + 1
+        elseif Tokenizer.Character == "." then
           if not HasDot then
             HasDot = true
             Tokenizer:Advance(State, 1)
@@ -163,6 +215,8 @@ function Tokenizer:Tokenize(State)
             Logger:Error(State, "SyntaxError", "Invalid number literal: %s", NumberString)
           end
         end
+
+        FirstDigit = false
       end
 
       Tokenizer:Advance(State, -1)
@@ -182,6 +236,98 @@ function Tokenizer:Tokenize(State)
     end
 
     ::continue::
+  end
+end
+
+function Parser:Reset(State)
+  Parser.Index = 1
+  Parser.Token = {}
+end
+
+function Parser:Advance(State, Step)
+  local NewIndex = Parser.Index + Step
+
+  Parser.Token = State.Tokens[NewIndex]
+  State.File.Row = Parser.Token.Row
+  State.File.Column = Parser.Token.Column
+end
+
+function Parser:CheckToken(State, Kind, Value, Offset)
+  Offset = Offset or 0
+
+  local Token = State.Tokens[Parser.Index + Offset]
+
+  if not Token then
+    return false
+  end
+
+  if Kind and Token.Kind ~= Kind then
+    return false
+  elseif Value and Token.Value ~= Value then
+    return false
+  end
+
+  return true
+end
+
+function Parser:Expect(State, Kind, Value, Increase)
+  Increase = Increase or 0
+
+  if not Parser:CheckToken(State, Kind, Value) then
+    Logger:Error(State, "SyntaxError", "Unexpected token '%s'", Parser.Token.Value)
+  end
+
+  local Token = Parser.Token
+  Parser:Advance(State, Increase)
+
+  return Token
+end
+
+function Parser:ParseParameterList(State)
+  local Parameters = {}
+
+  while Parser:CheckToken(State, "Ident") do
+  end
+end
+
+function Parser:ParseFunctionDeclaration(State, Statement)
+  local Token = Parser.Token
+
+  local ReturnType = Parser:Expect(State, "Keyword", nil, 1)
+  local Name = Parser:Expect(State, "Ident", nil, 1)
+  Parser:Expect(State, "Punct", "(", 1)
+  local Parameters = Parser:ParseParameterList(State)
+  Parser:Expect(State, "Punct", ")", 1)
+
+  return Statement
+end
+
+function Parser:ParseStatement(State)
+  local Token = Parser.Token
+  local Statement = {}
+
+  if Parser:CheckToken(State, "Keyword") then
+    Statement = Parser:ParseFunctionDeclaration(State, Statement)
+  end
+
+  local StatementCount = 0
+
+  for _, _ in pairs(Statement) do
+    StatementCount = StatementCount + 1
+  end
+
+  if StatementCount == 0 then
+    Logger:Error(State, "SyntaxError", "Expected a statement but got '%s'", Parser.Token.Value)
+  end
+end
+
+function Parser:Parse(State)
+  Parser:Advance(State, 0)
+
+  while Parser.Token do
+    local Ast = Parser:ParseStatement(State)
+
+    table.insert(State.Ast, Ast)
   end
 end
 

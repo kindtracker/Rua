@@ -185,12 +185,12 @@ function Rua:Compile(State)
     Logger:PrintTable(State.Tokens)
   end
 
-  --[[  Rua:Parse(State)
+  Rua:Parse(State)
   if Rua._DevMode then
     Logger:PrintTable(State.Ast)
   end
 
-  Rua:Desugar(State)
+  --[[ Rua:Desugar(State)
   if Rua._DevMode then
     Logger:PrintTable(State.Ast)
   end
