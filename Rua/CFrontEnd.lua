@@ -69,28 +69,40 @@ function Tokenizer:Advance(State, Step)
   end
 end
 
+function Tokenizer:NewToken(State, Kind, Value)
+  local Token = {}
+
+  Token.Row = Tokenizer.Row
+  Token.Column = Tokenizer.Column
+  Token.Kind = Kind
+  Token.Value = Value
+
+  table.insert(State.Tokens, Token)
+end
+
 function Tokenizer:Tokenize(State)
   Tokenizer:Advance(State, 0)
 
   while #Tokenizer.Character > 0 do
-    Tokenizer:Advance(State, 1)
-
     if StringHasLetter(Whitespace, Tokenizer.Character) then
       goto continue
     elseif StringHasLetter(BaseIdent, Tokenizer.Character) then
-      local Start = Tokenizer.Index
+      local Start = Tokenizer.Index - 1
 
       while StringHasLetter(BaseIdent, Tokenizer.Character) do
-        Parser:Advance(1)
+        Tokenizer:Advance(State, 1)
       end
 
-      Tokenizer.Index = Tokenizer.Index - 1
-      local End = Tokenizer.Index
+      Tokenizer:Advance(State, -1)
+      local End = Tokenizer.Index - 1
 
-      local Indent = State.File.Content:sub(Start, End)
+      local Ident = State.File.Content:sub(Start, End)
+      Tokenizer:NewToken(State, "Ident", Ident)
+    else
     end
 
     ::continue::
+    Tokenizer:Advance(State, 1)
   end
 end
 
