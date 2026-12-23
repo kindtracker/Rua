@@ -1,4 +1,4 @@
-local IrGenerators = require("Rua.IrGenerator")
+local IrGenerators = require("Rua.LuaIrGenerator")
 local IrGenerator = IrGenerators.IrGenerator
 local LuaIrGenerator = IrGenerators.LuaIrGenerator
 local BytecodeGenerator = IrGenerators.BytecodeGenerator

@@ -175,13 +175,8 @@ local Ansi = {
 local Logger = {}
 _G.Logger = Logger
 
-local FrontEnd = require("Rua.FrontEnd")
-local Tokenizer = FrontEnd.Tokenizer
-local Parser = FrontEnd.Parser
-local AstDesugar = FrontEnd.AstDesugar
-local IrGenerator = FrontEnd.IrGenerator
-local LuaIrGenerator = FrontEnd.LuaIrGenerator
-local BytecodeGenerator = FrontEnd.BytecodeGenerator
+local LuaFrontEnd = require("Rua.LuaFrontEnd")
+local CFrontEnd = require("Rua.CFrontEnd")
 
 function Logger:PrintTable(Value, Indent)
   Indent = Indent or 0
@@ -247,21 +242,29 @@ function Logger:Error(State, ErrorType, ErrorMessageFormat, ...)
 end
 
 function Rua:Tokenize(State)
+  local Tokenizer = State.Backend.Tokenizer
+
   Tokenizer:Reset(State)
   Tokenizer:Tokenize(State)
 end
 
 function Rua:Parse(State)
+  local Parser = State.Backend.Parser
+
   Parser:Reset(State)
   Parser:Parse(State)
 end
 
 function Rua:Desugar(State)
+  local AstDesugar = State.Backend.AstDesugar
+
   AstDesugar:DesugarAst(State, State.Ast)
 end
 
 function Rua:GenerateIr(State)
+  local IrGenerator = State.Backend.IrGenerator
   local GenerateLuaIr
+
   if Rua._DevMode then
     GenerateLuaIr = Rua.GenerateLuaIr
   end
@@ -271,33 +274,41 @@ function Rua:GenerateIr(State)
 end
 
 function Rua:GenerateLuaIr(State)
+  local LuaIrGenerator = State.Backend.LuaIrGenerator
+
   LuaIrGenerator:Generate(State, GenerateLuaIr)
 end
 
 function Rua:GenerateBytecode(State)
+  local BytecodeGenerator = State.Backend.BytecodeGenerator
+
   BytecodeGenerator:Reset(State)
   BytecodeGenerator:GenerateBytecode(State)
 end
 
 function Rua:BuildFile(State)
+  local BytecodeGenerator = State.Backend.BytecodeGenerator
+
   BytecodeGenerator:Reset(State)
   BytecodeGenerator:BuildFile(State)
 end
 
 function Rua.new()
   local State = {
-    File = {
-      Content = "",
-    },
+    File = {},
     Tokens = {},
     Ast = {},
     Ir = {},
+    Program = {},
   }
 
   return State
 end
 
-function Rua:Compile(State, FileName)
+function Rua:Compile(State)
+  local FileName = State.FileName
+  local Language = State.Language
+
   local FilePtr, Error = io.open(FileName, "r")
   if not FilePtr then
     return nil, Error
@@ -306,12 +317,18 @@ function Rua:Compile(State, FileName)
   State.File.Name = FileName
   FilePtr:close()
 
+  if Language == "lua" then
+    State.Backend = LuaFrontEnd
+  elseif Language == "c" then
+    State.Backend = CFrontEnd
+  end
+
   Rua:Tokenize(State)
   if Rua._DevMode then
     Logger:PrintTable(State.Tokens)
   end
 
-  Rua:Parse(State)
+  --[[  Rua:Parse(State)
   if Rua._DevMode then
     Logger:PrintTable(State.Ast)
   end
@@ -322,8 +339,23 @@ function Rua:Compile(State, FileName)
   end
 
   Rua:GenerateIr(State)
+
   if Rua._DevMode then
     local IrFile = io.open("Dev/Ir.lua", "w")
+    IrFile:write(State.LuaIr)
+    IrFile:close()
+  end
+  Rua:GenerateIr(State)
+
+  if Rua._DevMode then
+    local IrFile
+
+    if Language == "lua" then
+      IrFile = io.open("Dev/Ir.lua", "w")
+    elseif Language == "c" then
+      IrFile = io.open("Dev/Ir.txt", "w")
+    end
+
     IrFile:write(State.LuaIr)
     IrFile:close()
   end
@@ -334,6 +366,7 @@ function Rua:Compile(State, FileName)
     FilePtr:write(State.Program.Bytecode)
     FilePtr:close()
   end
+  ]]
 
   return State.Program.Bytecode, nil
 end

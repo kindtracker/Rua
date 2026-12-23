@@ -1,10 +1,11 @@
 local Rua = require("Rua.Rua")
 
 local State = Rua.new()
-
 local FileName = nil
-local OutputFile = "a.ruac"
+local OutputFile = "a.rualc"
+local Language = "lua"
 local ArgumentIndex = 1
+
 while ArgumentIndex <= #arg do
   local Argument = arg[ArgumentIndex]
 
@@ -13,6 +14,9 @@ while ArgumentIndex <= #arg do
   elseif Argument == "-o" then
     ArgumentIndex = ArgumentIndex + 1
     OutputFile = arg[ArgumentIndex]
+  elseif Argument == "-x" then
+    ArgumentIndex = ArgumentIndex + 1
+    Language = arg[ArgumentIndex]:lower()
   else
     FileName = Argument
   end
@@ -20,7 +24,14 @@ while ArgumentIndex <= #arg do
   ArgumentIndex = ArgumentIndex + 1
 end
 
-local Result, Error = Rua:Compile(State, FileName)
+if Language == "x" then
+  OutputFile = "a.ruac"
+end
+
+State.FileName = FileName
+State.Language = Language
+
+local Result, Error = Rua:Compile(State)
 if not Result then
   return
 end
