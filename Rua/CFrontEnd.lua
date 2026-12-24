@@ -73,6 +73,49 @@ local Types = {
   "_Imaginary",
 }
 
+local BinaryOperators = {
+  ["="] = { 1, true },
+  ["+="] = { 1, true },
+  ["-="] = { 1, true },
+  ["*="] = { 1, true },
+  ["/="] = { 1, true },
+  ["%="] = { 1, true },
+  ["&="] = { 1, true },
+  ["|="] = { 1, true },
+  ["^="] = { 1, true },
+  ["<<="] = { 1, true },
+  [">>="] = { 1, true },
+  ["||"] = { 2 },
+  ["&&"] = { 3 },
+  ["|"] = { 4 },
+  ["^"] = { 5 },
+  ["&"] = { 6 },
+  ["=="] = { 7 },
+  ["!="] = { 7 },
+  ["<"] = { 8 },
+  [">"] = { 8 },
+  ["<="] = { 8 },
+  [">="] = { 8 },
+  ["<<"] = { 9 },
+  [">>"] = { 9 },
+  ["+"] = { 10 },
+  ["-"] = { 10 },
+  ["*"] = { 11 },
+  ["/"] = { 11 },
+  ["%"] = { 11 },
+}
+
+local UnaryOperators = {
+  ["+"] = true,
+  ["-"] = true,
+  ["!"] = true,
+  ["~"] = true,
+  ["*"] = true,
+  ["&"] = true,
+  ["++"] = true,
+  ["--"] = true,
+}
+
 local function TableHasString(Table, Value)
   for _, Item in pairs(Table) do
     if type(Item) == "string" and Item == Value then
@@ -164,6 +207,14 @@ function Tokenizer:Tokenize(State)
       Tokenizer:Advance(State, 1)
     elseif StringHasLetter(BasePunct, Tokenizer.Character) then
       local Punct = Tokenizer.Character
+
+      Tokenizer:Advance(State, 1)
+
+      if Tokenizer.Character == ">" then
+        Punct = Punct .. ">"
+      else
+        Tokenizer:Advance(State, -1)
+      end
 
       Tokenizer:NewToken(State, "Punct", Punct)
       Tokenizer:Advance(State, 1)
@@ -329,6 +380,127 @@ function Parser:Expect(State, Kind, Value, Increase)
   return Token
 end
 
+function Parser:ParsePrimary(State)
+  local Token = Parser.Token
+
+  if not Token then
+    Logger:Error(State, "SyntaxError", "Expected expression")
+    return nil
+  end
+
+  if Token.Kind == "Number" or Token.Kind == "String" then
+    Parser:Advance(State, 1)
+
+    return { Kind = Token.Kind .. "Literal", Value = Token.Value }
+  elseif Token.Kind == "Ident" then
+    Parser:Advance(State, 1)
+
+    return { Kind = "Ident", Name = Token.Value }
+  elseif Token.Kind == "Punct" and Token.Value == "(" then
+    Parser:Advance(State, 1)
+
+    local Expression = Parser:ParseExpression(State)
+
+    Parser:Expect(State, "Punct", ")", 1)
+
+    return Expression
+  elseif Token.Kind == "Operator" and UnaryOperators[Token.Value] then
+    Parser:Advance(State, 1)
+
+    return {
+      Kind = "UnaryExpression",
+      Operator = Token.Value,
+      Value = Parser:ParseExpression(State, 12),
+      Prefix = true,
+    }
+  elseif Token.Kind == "Keyword" and Token.Value == "sizeof" then
+    Parser:Advance(State, 1)
+
+    return {
+      Kind = "SizeofExpression",
+      Value = Parser:ParseExpression(State, 12),
+    }
+  end
+
+  Logger:Error(State, "SyntaxError", "Unexpected token '%s' in expression", Token.Value)
+  return nil
+end
+
+function Parser:ParseExpression(State, MinPrecedence)
+  MinPrecedence = MinPrecedence or 1
+
+  local Left = Parser:ParsePrimary(State)
+
+  while Parser.Token do
+    local Token = Parser.Token
+
+    if Token.Kind == "Punct" then
+      if Token.Value == "(" then
+        Parser:Advance(State, 1)
+
+        Token = Parser.Token
+
+        if Parser:CheckToken(State, "Keyword") and TableHasString(Types, Token.Value) then
+          Parser:Advance(State, -1)
+          return Left
+        end
+
+        if debug.getinfo(2).name == "ParseFunctionCall" then
+          Parser:Advance(State, -1)
+          return Left
+        end
+
+        Left = {
+          Kind = "FunctionCall",
+          Name = Left.Name,
+          Arguments = Parser:ParseArgumentList(State),
+        }
+      elseif Token.Value == "[" then
+        Parser:Advance(State, 1)
+        local Index = Parser:ParseExpression(State)
+        Parser:Expect(State, "Punct", "]", 1)
+
+        Left = { Kind = "IndexExpression", Object = Left, Index = Index }
+      elseif Token.Value == "." then
+        Parser:Advance(State, 1)
+
+        Left = {
+          Kind = "MemberExpression",
+          Object = Left,
+          Member = Parser:Expect(State, "Ident", nil, 1).Value,
+        }
+      else
+        break
+      end
+    elseif Token.Kind == "Operator" and (Token.Value == "++" or Token.Value == "--") then
+      Left = {
+        Kind = "UnaryExpression",
+        Operator = Token.Value,
+        Value = Left,
+        Prefix = false,
+      }
+      Parser:Advance(State, 1)
+    else
+      local Info = Token.Kind == "Operator" and BinaryOperators[Token.Value]
+
+      if not Info or Info[1] < MinPrecedence then
+        break
+      end
+
+      Parser:Advance(State, 1)
+
+      Left = {
+        Kind = Info[1] == 1 and "VariableAssign" or "BinaryExpression",
+        Operator = Token.Value,
+        Left = Left,
+        Right = Parser:ParseExpression(State, Info[2] and Info[1] or Info[1] + 1),
+      }
+    end
+  end
+
+  return Left
+end
+
 function Parser:ParseNameWithType(State)
   local Type = Parser:Expect(State, "Keyword", nil, 1)
   local PointerLevel = 0
@@ -344,7 +516,7 @@ function Parser:ParseNameWithType(State)
   while Parser:CheckToken(State, "Punct", "[") do
     Parser:Advance(State, 1)
 
-    local Size = -(1 << 32)
+    local Size = "NotDefined"
 
     if not Parser:CheckToken(State, "Punct", "]") then
       Size = Parser:Expect(State, "Number", nil, 1).Value
@@ -396,9 +568,13 @@ function Parser:ParseArgumentList(State)
   Parser:Advance(State, 1)
 
   while not Parser:CheckToken(State, "Punct", ")") do
-    local Argument = Parser.Token
+    local Argument = Parser:ParseExpression(State)
 
     table.insert(Arguments, Argument)
+
+    if Parser:CheckToken(State, "Punct") then
+      break
+    end
 
     Parser:Advance(State, 1)
 
@@ -430,15 +606,15 @@ end
 
 function Parser:ParseFunctionDeclaration(State, Statement)
   Statement.Kind = "FunctionDeclaration"
-  Statement.ReturnType = Parser:Expect(State, "Keyword", nil, 1)
-  Statement.Name = Parser:Expect(State, "Ident", nil, 1)
+  Statement.ReturnType = Parser:Expect(State, "Keyword", nil, 1) -- TODO: Handle pointers
+  Statement.Name = Parser:ParseExpression(State)
   Statement.Parameters = Parser:ParseParameterList(State)
   Statement.Body = Parser:ParseBody(State)
 end
 
 function Parser:ParseFunctionCall(State, Statement)
   Statement.Kind = "FunctionCall"
-  Statement.Name = Parser:Expect(State, "Ident", nil, 1)
+  Statement.Name = Parser:ParseExpression(State)
   Statement.Arguments = Parser:ParseArgumentList(State)
 
   Parser:Expect(State, "Punct", ";", 1)
@@ -448,7 +624,7 @@ function Parser:ParseReturn(State, Statement)
   Parser:Expect(State, "Keyword", "return", 1)
 
   Statement.Kind = "Return"
-  Statement.Value = Parser:Expect(State, "Number", nil, 1)
+  Statement.Value = Parser:ParseExpression(State)
 
   Parser:Expect(State, "Punct", ";", 1)
 end
@@ -466,7 +642,7 @@ function Parser:ParseStatement(State)
   elseif Parser:CheckToken(State, "Ident") then
     Parser:ParseFunctionCall(State, Statement)
   else
-    Logger:Error(State, "SyntaxError", "Unexpected token '%s'", Parser.Token.Value)
+    Logger:Error(State, "SyntaxError", "Expected statement", Parser.Token.Value)
   end
 
   return Statement
