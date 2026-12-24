@@ -600,6 +600,47 @@ function Parser:ParseNameWithType(State)
   }
 end
 
+function Parser:ParseName(State)
+  local Token = Parser:Expect(State, "Ident", nil, 1)
+
+  local Expression = {
+    Kind = "Ident",
+    Name = Token.Value,
+  }
+
+  while Parser.Token do
+    if Parser:CheckToken(State, "Punct", ".") or Parser:CheckToken(State, "Punct", "->") then
+      local Operator = Parser.Token.Value
+      Parser:Advance(State, 1)
+
+      local Member = Parser:Expect(State, "Ident", nil, 1)
+
+      Expression = {
+        Kind = "MemberExpression",
+        Object = Expression,
+        Member = Member.Value,
+        Arrow = Operator == "->",
+      }
+    elseif Parser:CheckToken(State, "Punct", "[") then
+      Parser:Advance(State, 1)
+
+      local Index = Parser:ParseExpression(State)
+
+      Parser:Expect(State, "Punct", "]", 1)
+
+      Expression = {
+        Kind = "IndexExpression",
+        Object = Expression,
+        Index = Index,
+      }
+    else
+      break
+    end
+  end
+
+  return Expression
+end
+
 function Parser:ParseParameterList(State)
   local Parameters = {}
 
@@ -778,13 +819,61 @@ function Parser:ParseFor(State, Statement)
   end
 end
 
+function Parser:ParseVariableAssign(State, Statement)
+  local Left = Parser:ParseName(State)
+  local Operator = Parser.Token
+
+  if not Operator or not BinaryOperators[Operator.Value] or BinaryOperators[Operator.Value][1] ~= 1 then
+    Logger:Error(State, "SyntaxError", "Expected assignment operator")
+    return
+  end
+
+  Parser:Advance(State, 1)
+
+  Statement.Kind = "VariableAssign"
+  Statement.Left = Left
+  Statement.Operator = Operator.Value
+  Statement.Right = Parser:ParseExpression(State)
+
+  Parser:Expect(State, "Punct", ";", 1)
+end
+
+function Parser:ParseVariableDeclaration(State, Statement)
+  local Name = Parser:ParseNameWithType(State)
+
+  Statement.Kind = "VariableDeclaration"
+  Statement.Type = Name.Type
+  Statement.Name = Name.Name
+  Statement.PointerLevel = Name.PointerLevel
+  Statement.ArrayDimensions = Name.ArrayDimensions
+
+  if Parser:CheckToken(State, "Operator", "=") then
+    Parser:Advance(State, 1)
+    Statement.Value = Parser:ParseExpression(State)
+  end
+
+  Parser:Expect(State, "Punct", ";", 1)
+end
+
 function Parser:ParseStatement(State)
   local Token = Parser.Token
   local Statement = {}
 
   if Parser:CheckToken(State, "Keyword") then
     if TableHasString(Types, Token.Value) then
-      Parser:ParseFunctionDeclaration(State, Statement)
+      local Offset = 1
+
+      while Parser:CheckToken(State, "Operator", "*", Offset) do
+        Offset = Offset + 1
+      end
+
+      Offset = Offset + 1
+
+      if Parser:CheckToken(State, "Punct", "(", Offset) then
+        Parser:ParseFunctionDeclaration(State, Statement)
+      else
+        Parser:ParseVariableDeclaration(State, Statement)
+      end
     elseif Token.Value == "return" then
       Parser:ParseReturn(State, Statement)
     elseif Token.Value == "if" then
@@ -801,9 +890,23 @@ function Parser:ParseStatement(State)
       Parser:ParseFor(State, Statement)
     end
   elseif Parser:CheckToken(State, "Ident") then
-    Parser:ParseFunctionCall(State, Statement)
+    local Expression = Parser:ParseExpression(State)
+
+    if Expression.Kind == "VariableAssign" then
+      Statement = Expression
+      Statement.Kind = "VariableAssign"
+    elseif Expression.Kind == "FunctionCall" then
+      Statement.Kind = "FunctionCall"
+      Statement.Name = Expression.Name
+      Statement.Arguments = Expression.Arguments
+    else
+      Statement.Kind = "ExpressionStatement"
+      Statement.Expression = Expression
+    end
+
+    Parser:Expect(State, "Punct", ";", 1)
   else
-    Logger:Error(State, "SyntaxError", "Expected statement", Parser.Token.Value)
+    Logger:Error(State, "SyntaxError", "Expected statement", Token and Token.Value or "EOF")
   end
 
   return Statement
