@@ -38,7 +38,7 @@ local Logger = _G.Logger
     Postfix increment/decrement: Implemented
     Array indexing: Implemented
     Structure member access (.): Implemented
-    Pointer member access (->): Not implemented
+    Pointer member access (->): Implemented
     If: Implemented
     Else: Implemented
     Switch: Not implemented
@@ -275,27 +275,24 @@ function Tokenizer:Tokenize(State)
     elseif StringHasLetter(BasePunct, Tokenizer.Character) then
       local Punct = Tokenizer.Character
 
-      Tokenizer:Advance(State, 1)
-
-      if Tokenizer.Character == ">" then
-        Punct = Punct .. ">"
-      else
-        Tokenizer:Advance(State, -1)
-      end
-
       Tokenizer:NewToken(State, "Punct", Punct)
       Tokenizer:Advance(State, 1)
     elseif StringHasLetter(BaseOperators, Tokenizer.Character) then
       local Operator = Tokenizer.Character
+      local Kind = "Operator"
 
       Tokenizer:Advance(State, 1)
-      if StringHasLetter(BaseOperators, Tokenizer.Character) then
+      if StringHasLetter(BaseOperators, Tokenizer.Character) or Tokenizer.Character == ">" then
         Operator = Operator .. Tokenizer.Character
+
+        if Tokenizer.Character == ">" then
+          Kind = "Punct"
+        end
       else
         Tokenizer:Advance(State, -1)
       end
 
-      Tokenizer:NewToken(State, "Operator", Operator)
+      Tokenizer:NewToken(State, Kind, Operator)
       Tokenizer:Advance(State, 1)
     elseif StringHasLetter(BaseQuotes, Tokenizer.Character) then
       local Quote = Tokenizer.Character
@@ -535,6 +532,7 @@ function Parser:ParseExpression(State, MinPrecedence)
           Kind = "MemberExpression",
           Object = Left,
           Member = Parser:Expect(State, "Ident", nil, 1).Value,
+          Arrow = Token.Value == "->",
         }
       else
         break
@@ -637,17 +635,15 @@ function Parser:ParseArgumentList(State)
   while not Parser:CheckToken(State, "Punct", ")") do
     local Argument = Parser:ParseExpression(State)
 
+    Logger:PrintTable(Argument)
+
     table.insert(Arguments, Argument)
-
-    if Parser:CheckToken(State, "Punct") then
-      break
-    end
-
-    Parser:Advance(State, 1)
 
     if not Parser:CheckToken(State, "Punct", ",") then
       break
     end
+
+    Parser:Advance(State, 1)
   end
 
   Parser:Expect(State, "Punct", ")", 1)
