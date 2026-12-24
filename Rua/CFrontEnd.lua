@@ -8,6 +8,73 @@ local Parser = {}
 local AstDesugar = {}
 local Logger = _G.Logger
 
+--[[
+  Tokenizer:
+    Identifiers: Implemented
+    Keywords: Implemented
+    Punctuation: Partially implemented
+    Operators: Partially implemented
+    Strings: Partially implemented (Escape sequences missing)
+    Numbers: Partially implemented (Hexadecimal, octal and floating-point handling needs work)
+    Whitespace: Implemented
+    Comments: Not implemented
+    Character literals: Not implemented
+    Preprocessor directives: Not implemented
+
+  Parser:
+    Function declaration: Partially implemented
+    Function call: Partially implemented
+    Function parameters: Partially implemented
+    Function arguments: Partially implemented
+    Function body: Implemented
+    Return: Implemented
+    Expression: Partially implemented
+    Primary expression: Implemented
+    Unary operators: Implemented
+    Binary operators: Implemented
+    Assignment operators: Partially implemented
+    Operator precedence: Implemented
+    Parenthesized expressions: Implemented
+    Postfix increment/decrement: Implemented
+    Array indexing: Implemented
+    Structure member access (.): Implemented
+    Pointer member access (->): Not implemented
+    If: Not implemented
+    Else: Not implemented
+    Switch: Not implemented
+    Case: Not implemented
+    Default: Not implemented
+    While: Not implemented
+    Do-while: Not implemented
+    For: Not implemented
+    Break: Not implemented
+    Continue: Not implemented
+    Goto: Not implemented
+    Labels: Not implemented
+    Variable declaration: Not implemented
+    Variable assignment: Partially implemented
+    Struct declaration: Not implemented
+    Union declaration: Not implemented
+    Enum declaration: Not implemented
+    Typedef: Not implemented
+    Pointer declaration: Partially implemented
+    Array declaration: Partially implemented
+    Array initialization: Not implemented
+    Struct initialization: Not implemented
+    Ternary operator: Not implemented
+    Comma operator: Not implemented
+    Cast expressions: Not implemented
+    Sizeof: Partially implemented
+    Type qualifiers: Not implemented
+    Storage classes: Not implemented
+    Variadic functions: Not implemented
+    Empty statements: Not implemented
+
+  AST Desugar:
+    IR Generator:
+    Text IR Generator:
+]]
+
 local BaseIdent = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"
 local BasePunct = "(){}[];,:."
 local BaseDigits = "0123456789"
@@ -461,7 +528,7 @@ function Parser:ParseExpression(State, MinPrecedence)
         Parser:Expect(State, "Punct", "]", 1)
 
         Left = { Kind = "IndexExpression", Object = Left, Index = Index }
-      elseif Token.Value == "." then
+      elseif TableHasString({ ".", "->" }, Token.Value) then
         Parser:Advance(State, 1)
 
         Left = {
