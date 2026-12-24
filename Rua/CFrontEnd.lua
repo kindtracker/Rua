@@ -39,8 +39,8 @@ local Logger = _G.Logger
     Array indexing: Implemented
     Structure member access (.): Implemented
     Pointer member access (->): Not implemented
-    If: Not implemented
-    Else: Not implemented
+    If: Implemented
+    Else: Implemented
     Switch: Not implemented
     Case: Not implemented
     Default: Not implemented
@@ -71,8 +71,8 @@ local Logger = _G.Logger
     Empty statements: Not implemented
 
   AST Desugar:
-    IR Generator:
-    Text IR Generator:
+  IR Generator:
+  Text IR Generator:
 ]]
 
 local BaseIdent = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"
@@ -696,6 +696,29 @@ function Parser:ParseReturn(State, Statement)
   Parser:Expect(State, "Punct", ";", 1)
 end
 
+function Parser:ParseIf(State, Statement)
+  Parser:Expect(State, "Keyword", "if", 1)
+
+  Statement.Kind = "If"
+  Statement.Condition = Parser:ParseExpression(State)
+
+  if Parser:CheckToken(State, "Punct", "{") then
+    Statement.Body = Parser:ParseBody(State)
+  else
+    Statement.Body = { Parser:ParseStatement(State) }
+  end
+
+  if Parser:CheckToken(State, "Keyword", "else") then
+    Parser:Advance(State, 1)
+
+    if Parser:CheckToken(State, "Punct", "{") then
+      Statement.Else = Parser:ParseBody(State)
+    else
+      Statement.Else = { Parser:ParseStatement(State) }
+    end
+  end
+end
+
 function Parser:ParseStatement(State)
   local Token = Parser.Token
   local Statement = {}
@@ -705,6 +728,8 @@ function Parser:ParseStatement(State)
       Parser:ParseFunctionDeclaration(State, Statement)
     elseif Token.Value == "return" then
       Parser:ParseReturn(State, Statement)
+    elseif Token.Value == "if" then
+      Parser:ParseIf(State, Statement)
     end
   elseif Parser:CheckToken(State, "Ident") then
     Parser:ParseFunctionCall(State, Statement)
