@@ -716,7 +716,7 @@ function Parser:ParseIf(State, Statement)
 end
 
 function Parser:ParseWhile(State, Statement)
-  Parser:Expect(State, "Keyword", "while", "1")
+  Parser:Expect(State, "Keyword", "while", 1)
 
   Statement.Kind = "While"
   Statement.Condition = Parser:ParseExpression(State)
@@ -729,16 +729,53 @@ function Parser:ParseWhile(State, Statement)
 end
 
 function Parser:ParseDoWhile(State, Statement)
-  Parser:Expect(State, "Keyword", "do", "1")
+  Parser:Expect(State, "Keyword", "do")
 
   Statement.Kind = "DoWhile"
   Statement.Body = Parser:ParseBody(State)
 
-  Parser:Expect(State, "Keyword", "while", "1")
+  Parser:Expect(State, "Keyword", "while", 1)
 
   Statement.Condition = Parser:ParseExpression(State)
 
   Parser:Expect(State, "Punct", ";", 1)
+end
+
+function Parser:ParseBreak(State, Statement)
+  Parser:Expect(State, "Keyword", "break", 1)
+
+  Statement.Kind = "Break"
+
+  Parser:Expect(State, "Punct", ";", 1)
+end
+
+function Parser:ParseContinue(State, Statement)
+  Parser:Expect(State, "Keyword", "continue", 1)
+
+  Statement.Kind = "Continue"
+
+  Parser:Expect(State, "Punct", ";", 1)
+end
+
+function Parser:ParseFor(State, Statement)
+  Parser:Expect(State, "Keyword", "for", 1)
+  Parser:Expect(State, "Punct", "(", 1)
+
+  Statement.Kind = "For"
+  Statement.Initialization = Parser:ParseStatement(State)
+  Statement.Condition = Parser:ParseExpression(State)
+
+  Parser:Expect(State, "Punct", ";", 1)
+
+  Statement.Increment = Parser:ParseExpression(State)
+
+  Parser:Expect(State, "Punct", ")", 1)
+
+  if Parser:CheckToken(State, "Punct", "{") then
+    Statement.Body = Parser:ParseBody(State)
+  else
+    Statement.Body = { Parser:ParseStatement(State) }
+  end
 end
 
 function Parser:ParseStatement(State)
@@ -756,6 +793,12 @@ function Parser:ParseStatement(State)
       Parser:ParseWhile(State, Statement)
     elseif Token.Value == "do" then
       Parser:ParseDoWhile(State, Statement)
+    elseif Token.Value == "break" then
+      Parser:ParseBreak(State, Statement)
+    elseif Token.Value == "continue" then
+      Parser:ParseContinue(State, Statement)
+    elseif Token.Value == "for" then
+      Parser:ParseFor(State, Statement)
     end
   elseif Parser:CheckToken(State, "Ident") then
     Parser:ParseFunctionCall(State, Statement)
