@@ -54,6 +54,25 @@ local Keywords = {
   "_Imaginary",
 }
 
+local Types = {
+  "auto",
+  "char",
+  "double",
+  "float",
+  "enum",
+  "int",
+  "long",
+  "short",
+  "signed",
+  "struct",
+  "union",
+  "unsigned",
+  "void",
+  "_Bool",
+  "_Complex",
+  "_Imaginary",
+}
+
 local function TableHasString(Table, Value)
   for _, Item in pairs(Table) do
     if type(Item) == "string" and Item == Value then
@@ -276,7 +295,7 @@ function Parser:Expect(State, Kind, Value, Increase)
   local Token = Parser.Token
 
   if not Parser:CheckToken(State, Kind, Value) then
-    local Types = {
+    local EnglishTypes = {
       Ident = "identifier",
       Keyword = "keyword",
       Punct = "punctuation",
@@ -285,9 +304,9 @@ function Parser:Expect(State, Kind, Value, Increase)
       Number = "number",
     }
 
-    local Expected = Types[Kind] or Kind
+    local Expected = EnglishTypes[Kind] or Kind
     local ExpectedValue = Value
-    local Actual = Token and (Types[Token.Kind] or Token.Kind) or "EOF"
+    local Actual = Token and (EnglishTypes[Token.Kind] or Token.Kind) or "EOF"
     local ActualValue = Token and Token.Value or "EOF"
 
     if Value ~= nil then
@@ -347,6 +366,8 @@ end
 function Parser:ParseParameterList(State)
   local Parameters = {}
 
+  Parser:Advance(State, 1)
+
   if Parser:CheckToken(State, "Keyword", "void") then
     Parser:Advance(State, 1)
     return Parameters
@@ -364,9 +385,31 @@ function Parser:ParseParameterList(State)
     end
   end
 
-  Parser:Advance(State, 1)
+  Parser:Expect(State, "Punct", ")", 1)
 
   return Parameters
+end
+
+function Parser:ParseArgumentList(State)
+  local Arguments = {}
+
+  Parser:Advance(State, 1)
+
+  while not Parser:CheckToken(State, "Punct", ")") do
+    local Argument = Parser.Token
+
+    table.insert(Arguments, Argument)
+
+    Parser:Advance(State, 1)
+
+    if not Parser:CheckToken(State, "Punct", ",") then
+      break
+    end
+  end
+
+  Parser:Expect(State, "Punct", ")", 1)
+
+  return Arguments
 end
 
 function Parser:ParseBody(State)
@@ -386,26 +429,42 @@ function Parser:ParseBody(State)
 end
 
 function Parser:ParseFunctionDeclaration(State, Statement)
-  local ReturnType = Parser:Expect(State, "Keyword", nil, 1)
-  local Name = Parser:Expect(State, "Ident", nil, 1)
-
-  Parser:Expect(State, "Punct", "(", 1)
-
-  Statement.ReturnType = ReturnType.Value
-  Statement.Name = Name.Value
+  Statement.Kind = "FunctionDeclaration"
+  Statement.ReturnType = Parser:Expect(State, "Keyword", nil, 1)
+  Statement.Name = Parser:Expect(State, "Ident", nil, 1)
   Statement.Parameters = Parser:ParseParameterList(State)
   Statement.Body = Parser:ParseBody(State)
+end
 
-  Parser:Expect(State, "Punct", ")", 1)
+function Parser:ParseFunctionCall(State, Statement)
+  Statement.Kind = "FunctionCall"
+  Statement.Name = Parser:Expect(State, "Ident", nil, 1)
+  Statement.Arguments = Parser:ParseArgumentList(State)
 
-  return Statement
+  Parser:Expect(State, "Punct", ";", 1)
+end
+
+function Parser:ParseReturn(State, Statement)
+  Parser:Expect(State, "Keyword", "return", 1)
+
+  Statement.Kind = "Return"
+  Statement.Value = Parser:Expect(State, "Number", nil, 1)
+
+  Parser:Expect(State, "Punct", ";", 1)
 end
 
 function Parser:ParseStatement(State)
+  local Token = Parser.Token
   local Statement = {}
 
   if Parser:CheckToken(State, "Keyword") then
-    Parser:ParseFunctionDeclaration(State, Statement)
+    if TableHasString(Types, Token.Value) then
+      Parser:ParseFunctionDeclaration(State, Statement)
+    elseif Token.Value == "return" then
+      Parser:ParseReturn(State, Statement)
+    end
+  elseif Parser:CheckToken(State, "Ident") then
+    Parser:ParseFunctionCall(State, Statement)
   else
     Logger:Error(State, "SyntaxError", "Unexpected token '%s'", Parser.Token.Value)
   end
