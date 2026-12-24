@@ -45,7 +45,7 @@ local Logger = _G.Logger
     Case: Not implemented
     Default: Not implemented
     While: Implemented
-    Do-while: Not implemented
+    Do-while: Implemented
     For: Not implemented
     Break: Not implemented
     Continue: Not implemented
@@ -728,6 +728,19 @@ function Parser:ParseWhile(State, Statement)
   end
 end
 
+function Parser:ParseDoWhile(State, Statement)
+  Parser:Expect(State, "Keyword", "do", "1")
+
+  Statement.Kind = "DoWhile"
+  Statement.Body = Parser:ParseBody(State)
+
+  Parser:Expect(State, "Keyword", "while", "1")
+
+  Statement.Condition = Parser:ParseExpression(State)
+
+  Parser:Expect(State, "Punct", ";", 1)
+end
+
 function Parser:ParseStatement(State)
   local Token = Parser.Token
   local Statement = {}
@@ -741,6 +754,8 @@ function Parser:ParseStatement(State)
       Parser:ParseIf(State, Statement)
     elseif Token.Value == "while" then
       Parser:ParseWhile(State, Statement)
+    elseif Token.Value == "do" then
+      Parser:ParseDoWhile(State, Statement)
     end
   elseif Parser:CheckToken(State, "Ident") then
     Parser:ParseFunctionCall(State, Statement)
