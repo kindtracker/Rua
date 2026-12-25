@@ -22,10 +22,10 @@ local Logger = _G.Logger
     Preprocessor directives: Not implemented
 
   Parser:
-    Function declaration: Partially implemented
-    Function call: Partially implemented
-    Function parameters: Partially implemented
-    Function arguments: Partially implemented
+    Function declaration: Implemented
+    Function call: Implemented
+    Function parameters: Implemented
+    Function arguments: Implemented
     Function body: Implemented
     Return: Implemented
     Expression: Partially implemented
@@ -122,22 +122,29 @@ local Keywords = {
 }
 
 local Types = {
-  "auto",
-  "char",
-  "double",
-  "float",
-  "enum",
-  "int",
-  "long",
-  "short",
-  "signed",
-  "struct",
-  "union",
-  "unsigned",
-  "void",
-  "_Bool",
-  "_Complex",
-  "_Imaginary",
+  auto = "StorageClass",
+  register = "StorageClass",
+  static = "StorageClass",
+  extern = "StorageClass",
+  typedef = "StorageClass",
+  const = "Qualifier",
+  volatile = "Qualifier",
+  restrict = "Qualifier",
+  char = "Base",
+  int = "Base",
+  float = "Base",
+  double = "Base",
+  void = "Base",
+  ["_Bool"] = "Base",
+  ["_Complex"] = "Specifier",
+  ["_Imaginary"] = "Specifier",
+  signed = "Specifier",
+  unsigned = "Specifier",
+  short = "Specifier",
+  long = "Specifier",
+  enum = "BaseButNonBase",
+  struct = "BaseButNonBase",
+  union = "BaseButNonBase",
 }
 
 local BinaryOperators = {
@@ -524,8 +531,15 @@ function Parser:ParseExpression(State, MinPrecedence)
           Arguments = Parser:ParseArgumentList(State),
         }
       elseif Token.Value == "[" then
+        if debug.getinfo(2).name == "ParseNameWithType" then
+          Parser:Advance(State, -1)
+          return Left
+        end
+
         Parser:Advance(State, 1)
+
         local Index = Parser:ParseExpression(State)
+
         Parser:Expect(State, "Punct", "]", 1)
 
         Left = { Kind = "IndexExpression", Object = Left, Index = Index }
@@ -570,15 +584,67 @@ function Parser:ParseExpression(State, MinPrecedence)
   return Left
 end
 
-function Parser:ParseNameWithType(State)
-  local Type = Parser:Expect(State, "Keyword", nil, 1)
+function Parser:ParseType(State)
+  local BaseType
+  local Specifiers = {}
+  local Qualifiers = {}
+  local StorageClasses = {}
+
+  while Parser:CheckToken(State, "Keyword") and Types[Parser.Token.Value] do
+    local Value = Parser.Token.Value
+    local Category = Types[Value]
+
+    if Category:find("Base") then
+      if BaseType then
+        Logger:Error(
+          State,
+          "SyntaxError",
+          "Conflicting type specifiers: '%s' cannot be combined with '%s'",
+          BaseType,
+          Value
+        )
+      end
+
+      BaseType = Value
+    elseif Category == "Specifier" then
+      table.insert(Specifiers, Value)
+    elseif Category == "Qualifier" then
+      table.insert(Qualifiers, Value)
+    elseif Category == "StorageClass" then
+      table.insert(StorageClasses, Value)
+    end
+
+    Parser:Advance(State, 1)
+  end
+
+  if not BaseType then
+    BaseType = "int"
+  end
+
   local PointerLevel = 0
-  local ArrayDimensions = {}
 
   while Parser:CheckToken(State, "Operator", "*") do
     PointerLevel = PointerLevel + 1
     Parser:Advance(State, 1)
+
+    while Parser:CheckToken(State, "Keyword") and Types[Parser.Token.Value] == "Qualifier" do
+      table.insert(Qualifiers, Parser.Token.Value)
+      Parser:Advance(State, 1)
+    end
   end
+
+  return {
+    BaseType = BaseType,
+    Specifiers = Specifiers,
+    Qualifiers = Qualifiers,
+    StorageClasses = StorageClasses,
+    PointerLevel = PointerLevel,
+  }
+end
+
+function Parser:ParseNameWithType(State)
+  local Type = Parser:ParseType(State)
+  local ArrayDimensions = {}
 
   local Name = Parser:Expect(State, "Ident", nil, 1)
 
@@ -596,11 +662,11 @@ function Parser:ParseNameWithType(State)
     table.insert(ArrayDimensions, Size)
   end
 
+  Type.ArrayDimensions = ArrayDimensions
+
   return {
-    Type = Type.Value,
+    Type = Type,
     Name = Name.Value,
-    PointerLevel = PointerLevel,
-    ArrayDimensions = ArrayDimensions,
   }
 end
 
@@ -648,7 +714,7 @@ end
 function Parser:ParseParameterList(State)
   local Parameters = {}
 
-  Parser:Advance(State, 1)
+  Parser:Expect(State, "Punct", "(", 1)
 
   if Parser:CheckToken(State, "Keyword", "void") then
     Parser:Advance(State, 1)
@@ -659,6 +725,8 @@ function Parser:ParseParameterList(State)
     local Parameter = Parser:ParseNameWithType(State)
 
     table.insert(Parameters, Parameter)
+
+    print("h", Parser.Token.Value)
 
     if Parser:CheckToken(State, "Punct", ",") then
       Parser:Advance(State, 1)
@@ -679,8 +747,6 @@ function Parser:ParseArgumentList(State)
 
   while not Parser:CheckToken(State, "Punct", ")") do
     local Argument = Parser:ParseExpression(State)
-
-    Logger:PrintTable(Argument)
 
     table.insert(Arguments, Argument)
 
@@ -735,7 +801,13 @@ function Parser:ParseBody(State)
   Parser:Expect(State, "Punct", "{", 1)
 
   while not Parser:CheckToken(State, "Punct", "}") do
+    local PreviousIndex = Parser.Index
     local Ast = Parser:ParseStatement(State)
+
+    if Parser.Index == PreviousIndex then
+      Logger:Error(State, "SyntaxError", "Parser made no progress")
+      break
+    end
 
     table.insert(Body, Ast)
   end
@@ -747,8 +819,9 @@ end
 
 function Parser:ParseFunctionDeclaration(State, Statement)
   Statement.Kind = "FunctionDeclaration"
-  Statement.ReturnType = Parser:Expect(State, "Keyword", nil, 1) -- TODO: Handle pointers
-  Statement.Name = Parser:ParseExpression(State)
+  Statement.ReturnType = Parser:ParseType(State)
+  Statement.Name = Parser:ParseName(State)
+  print(Parser.Token.Value)
   Statement.Parameters = Parser:ParseParameterList(State)
   Statement.Body = Parser:ParseBody(State)
 end
@@ -852,10 +925,8 @@ function Parser:ParseVariableDeclaration(State, Statement)
   local Name = Parser:ParseNameWithType(State)
 
   Statement.Kind = "VariableDeclaration"
-  Statement.Type = Name.Type
   Statement.Name = Name.Name
-  Statement.PointerLevel = Name.PointerLevel
-  Statement.ArrayDimensions = Name.ArrayDimensions
+  Statement.Type = Name.Type
 
   if Parser:CheckToken(State, "Operator", "=") then
     Parser:Advance(State, 1)
@@ -870,7 +941,7 @@ function Parser:ParseStatement(State)
   local Statement = {}
 
   if Parser:CheckToken(State, "Keyword") then
-    if TableHasString(Types, Token.Value) then
+    if Types[Token.Value] ~= nil then
       local Offset = 1
 
       while Parser:CheckToken(State, "Operator", "*", Offset) do
@@ -915,6 +986,8 @@ function Parser:ParseStatement(State)
     end
 
     Parser:Expect(State, "Punct", ";", 1)
+  elseif Parser:CheckToken(State, "Punct", ";") then
+    Parser:Advance(State, 1)
   else
     Logger:Error(State, "SyntaxError", "Expected statement")
   end
@@ -926,7 +999,13 @@ function Parser:Parse(State)
   Parser:Advance(State, 0)
 
   while Parser.Token do
+    local PreviousIndex = Parser.Index
     local Ast = Parser:ParseStatement(State)
+
+    if Parser.Index == PreviousIndex then
+      Logger:Error(State, "SyntaxError", "Parser made no progress")
+      break
+    end
 
     table.insert(State.Ast, Ast)
   end
