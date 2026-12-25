@@ -46,9 +46,9 @@ local Logger = _G.Logger
     Default: Not implemented
     While: Implemented
     Do-while: Implemented
-    For: Not implemented
-    Break: Not implemented
-    Continue: Not implemented
+    For: Implemented
+    Break: Implemented
+    Continue: Implemented
     Goto: Not implemented
     Labels: Not implemented
     Variable declaration: Not implemented
@@ -58,7 +58,7 @@ local Logger = _G.Logger
     Enum declaration: Not implemented
     Typedef: Not implemented
     Pointer declaration: Partially implemented
-    Array declaration: Partially implemented
+    Array declaration: Implemented
     Array initialization: Not implemented
     Struct initialization: Not implemented
     Ternary operator: Not implemented
@@ -452,6 +452,10 @@ function Parser:ParsePrimary(State)
     return nil
   end
 
+  if Token.Kind == "Punct" and Token.Value == "{" then
+    return Parser:ParseInitializerList(State)
+  end
+
   if Token.Kind == "Number" or Token.Kind == "String" then
     Parser:Advance(State, 1)
 
@@ -692,6 +696,39 @@ function Parser:ParseArgumentList(State)
   return Arguments
 end
 
+function Parser:ParseInitializer(State)
+  if Parser:CheckToken(State, "Punct", "{") then
+    return Parser:ParseInitializerList(State)
+  end
+
+  return Parser:ParseExpression(State)
+end
+
+function Parser:ParseInitializerList(State)
+  local Values = {}
+
+  Parser:Expect(State, "Punct", "{", 1)
+
+  while not Parser:CheckToken(State, "Punct", "}") do
+    local Value = Parser:ParseInitializer(State)
+
+    table.insert(Values, Value)
+
+    if not Parser:CheckToken(State, "Punct", ",") then
+      break
+    end
+
+    Parser:Advance(State, 1)
+  end
+
+  Parser:Expect(State, "Punct", "}", 1)
+
+  return {
+    Kind = "InitializerList",
+    Values = Values,
+  }
+end
+
 function Parser:ParseBody(State)
   local Body = {}
 
@@ -714,14 +751,6 @@ function Parser:ParseFunctionDeclaration(State, Statement)
   Statement.Name = Parser:ParseExpression(State)
   Statement.Parameters = Parser:ParseParameterList(State)
   Statement.Body = Parser:ParseBody(State)
-end
-
-function Parser:ParseFunctionCall(State, Statement)
-  Statement.Kind = "FunctionCall"
-  Statement.Name = Parser:ParseExpression(State)
-  Statement.Arguments = Parser:ParseArgumentList(State)
-
-  Parser:Expect(State, "Punct", ";", 1)
 end
 
 function Parser:ParseReturn(State, Statement)
@@ -819,25 +848,6 @@ function Parser:ParseFor(State, Statement)
   end
 end
 
-function Parser:ParseVariableAssign(State, Statement)
-  local Left = Parser:ParseName(State)
-  local Operator = Parser.Token
-
-  if not Operator or not BinaryOperators[Operator.Value] or BinaryOperators[Operator.Value][1] ~= 1 then
-    Logger:Error(State, "SyntaxError", "Expected assignment operator")
-    return
-  end
-
-  Parser:Advance(State, 1)
-
-  Statement.Kind = "VariableAssign"
-  Statement.Left = Left
-  Statement.Operator = Operator.Value
-  Statement.Right = Parser:ParseExpression(State)
-
-  Parser:Expect(State, "Punct", ";", 1)
-end
-
 function Parser:ParseVariableDeclaration(State, Statement)
   local Name = Parser:ParseNameWithType(State)
 
@@ -906,7 +916,7 @@ function Parser:ParseStatement(State)
 
     Parser:Expect(State, "Punct", ";", 1)
   else
-    Logger:Error(State, "SyntaxError", "Expected statement", Token and Token.Value or "EOF")
+    Logger:Error(State, "SyntaxError", "Expected statement")
   end
 
   return Statement
