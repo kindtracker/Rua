@@ -9,6 +9,8 @@ local AstDesugar = {}
 local Logger = _G.Logger
 
 --[[
+  Preprocessor:
+
   Tokenizer:
     Identifiers: Implemented
     Keywords: Implemented
@@ -17,9 +19,8 @@ local Logger = _G.Logger
     Strings: Partially implemented (Escape sequences missing)
     Numbers: Partially implemented (Hexadecimal, octal and floating-point handling needs work)
     Whitespace: Implemented
-    Comments: Not implemented
-    Character literals: Not implemented
-    Preprocessor directives: Not implemented
+    Comments: Implemented
+    Character literals: Implemented
 
   Parser:
     Function declaration: Implemented
@@ -81,6 +82,22 @@ local BaseDigits = "0123456789"
 local BaseOperators = "=<>!&|+-*/^%"
 local BaseQuotes = "\"'"
 local Whitespace = "\n\t\r "
+
+local EscapeSequences = {
+  ["a"] = "\a",
+  ["b"] = "\b",
+  ["f"] = "\f",
+  ["n"] = "\n",
+  ["r"] = "\r",
+  ["t"] = "\t",
+  ["v"] = "\v",
+  ["\\"] = "\\",
+  ["'"] = "'",
+  ['"'] = '"',
+  ["?"] = "?",
+  ["0"] = "\0",
+}
+
 local Keywords = {
   "auto",
   "break",
@@ -321,7 +338,9 @@ function Tokenizer:Tokenize(State)
       local End = Tokenizer.Index - 1
       local String = State.File.Content:sub(Start, End)
 
-      Tokenizer:NewToken(State, "String", String)
+      local IsCharacter = Quote == "'"
+
+      Tokenizer:NewToken(State, IsCharacter and "Character" or "String", String)
       Tokenizer:Advance(State, 2)
     elseif StringHasLetter(BaseDigits, Tokenizer.Character) then
       local Start = Tokenizer.Index - 1
@@ -463,7 +482,7 @@ function Parser:ParsePrimary(State)
     return Parser:ParseInitializerList(State)
   end
 
-  if Token.Kind == "Number" or Token.Kind == "String" then
+  if TableHasString({ "Number", "String", "Character" }, Token.Kind) then
     Parser:Advance(State, 1)
 
     return { Kind = Token.Kind .. "Literal", Value = Token.Value }
@@ -520,15 +539,14 @@ function Parser:ParseExpression(State, MinPrecedence)
           return Left
         end
 
-        if debug.getinfo(2).name == "ParseFunctionCall" then
-          Parser:Advance(State, -1)
-          return Left
-        end
+        Parser:Advance(State, -1)
+
+        local Arguments = Parser:ParseArgumentList(State)
 
         Left = {
           Kind = "FunctionCall",
           Name = Left.Name,
-          Arguments = Parser:ParseArgumentList(State),
+          Arguments = Arguments,
         }
       elseif Token.Value == "[" then
         if debug.getinfo(2).name == "ParseNameWithType" then
@@ -726,8 +744,6 @@ function Parser:ParseParameterList(State)
 
     table.insert(Parameters, Parameter)
 
-    print("h", Parser.Token.Value)
-
     if Parser:CheckToken(State, "Punct", ",") then
       Parser:Advance(State, 1)
     else
@@ -743,7 +759,7 @@ end
 function Parser:ParseArgumentList(State)
   local Arguments = {}
 
-  Parser:Advance(State, 1)
+  Parser:Expect(State, "Punct", "(", 1)
 
   while not Parser:CheckToken(State, "Punct", ")") do
     local Argument = Parser:ParseExpression(State)
@@ -821,7 +837,6 @@ function Parser:ParseFunctionDeclaration(State, Statement)
   Statement.Kind = "FunctionDeclaration"
   Statement.ReturnType = Parser:ParseType(State)
   Statement.Name = Parser:ParseName(State)
-  print(Parser.Token.Value)
   Statement.Parameters = Parser:ParseParameterList(State)
   Statement.Body = Parser:ParseBody(State)
 end
