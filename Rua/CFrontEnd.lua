@@ -10,6 +10,18 @@ local Logger = _G.Logger
 
 --[[
   Preprocessor:
+    Include: Not implemented
+    Define: Not implemented
+    Macro function-like: Not implemented
+    If: Not implemented
+    Ifdef: Not implemented
+    Ifndef: Not implemented
+    Elif: Not implemented
+    Else: Not implemented
+    Endif: Not implemented
+    Error: Not implemented
+    Pragma: Not implemented
+    Defined: Not implemented
 
   Tokenizer:
     Identifiers: Implemented
@@ -19,8 +31,12 @@ local Logger = _G.Logger
     Strings: Implemented
     Numbers: Partially implemented
     Whitespace: Implemented
-    Comments: Not implemented
+    Comments: Implemented
     Character literals: Implemented
+
+  Postprocessor:
+    String concatenation: Not implemented
+    Token concatenation: Not implemented
 
   Parser:
     Function declaration: Implemented
@@ -337,6 +353,7 @@ function Tokenizer:Tokenize(State)
       local Kind = "Operator"
 
       Tokenizer:Advance(State, 1)
+
       if StringHasLetter(BaseOperators, Tokenizer.Character) or Tokenizer.Character == ">" then
         Operator = Operator .. Tokenizer.Character
 
@@ -345,6 +362,44 @@ function Tokenizer:Tokenize(State)
         end
       else
         Tokenizer:Advance(State, -1)
+      end
+
+      if Operator == "//" then
+        Tokenizer:Advance(State, 1)
+
+        local Start = Tokenizer.Index - 1
+
+        while #Tokenizer.Character > 0 and Tokenizer.Character ~= "\n" do
+          Tokenizer:Advance(State, 1)
+        end
+
+        local End = Tokenizer.Index - 2
+        Operator = State.File.Content:sub(Start, End)
+        Kind = "Comment"
+
+        Tokenizer:Advance(State, -1)
+      elseif Operator == "/*" then
+        Tokenizer:Advance(State, 1)
+
+        local Start = Tokenizer.Index - 1
+
+        while #Tokenizer.Character > 0 do
+          local FirstStep = false
+
+          if Tokenizer.Character == "*" then
+            FirstStep = true
+          end
+
+          Tokenizer:Advance(State, 1)
+
+          if FirstStep and Tokenizer.Character == "/" then
+            break
+          end
+        end
+
+        local End = Tokenizer.Index - 3
+        Operator = State.File.Content:sub(Start, End)
+        Kind = "Comment"
       end
 
       Tokenizer:NewToken(State, Kind, Operator)
@@ -1082,6 +1137,8 @@ function Parser:ParseStatement(State)
 
     Parser:Expect(State, "Punct", ";", 1)
   elseif Parser:CheckToken(State, "Punct", ";") then
+    Parser:Advance(State, 1)
+  elseif Parser:CheckToken(State, "Comment") then
     Parser:Advance(State, 1)
   else
     Logger:Error(State, "SyntaxError", "Expected statement")
