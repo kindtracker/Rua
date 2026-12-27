@@ -698,7 +698,9 @@ function Parser:ParsePrimary(State)
   return nil
 end
 
-function Parser:ParseExpression(State, MinPrecedence)
+function Parser:ParseExpression(State, MinPrecedence, IsName)
+  IsName = IsName or false
+
   MinPrecedence = MinPrecedence or 1
 
   local Left = Parser:ParsePrimary(State)
@@ -707,7 +709,7 @@ function Parser:ParseExpression(State, MinPrecedence)
     local Token = Parser.Token
 
     if Token.Kind == "Punct" then
-      if Token.Value == "(" then
+      if Token.Value == "(" and not IsName then
         Parser:Advance(State, 1)
 
         Token = Parser.Token
@@ -795,12 +797,17 @@ function Parser:ParseType(State)
   local Specifiers = {}
   local Qualifiers = {}
   local StorageClasses = {}
+  local PointerLevel = 0
 
-  while Parser:CheckToken(State, "Keyword") and Types[Parser.Token.Value] do
+  while
+    (Parser:CheckToken(State, "Keyword") and Types[Parser.Token.Value]) or Parser:CheckToken(State, "Operator", "*")
+  do
     local Value = Parser.Token.Value
     local Category = Types[Value]
 
-    if Category:find("Base") then
+    if Value == "*" then
+      PointerLevel = PointerLevel + 1
+    elseif Category:find("Base") then
       if BaseType then
         Logger:Error(
           State,
@@ -827,18 +834,6 @@ function Parser:ParseType(State)
     BaseType = "int"
   end
 
-  local PointerLevel = 0
-
-  while Parser:CheckToken(State, "Operator", "*") do
-    PointerLevel = PointerLevel + 1
-    Parser:Advance(State, 1)
-
-    while Parser:CheckToken(State, "Keyword") and Types[Parser.Token.Value] == "Qualifier" do
-      table.insert(Qualifiers, Parser.Token.Value)
-      Parser:Advance(State, 1)
-    end
-  end
-
   return {
     BaseType = BaseType,
     Specifiers = Specifiers,
@@ -851,8 +846,15 @@ end
 function Parser:ParseNameWithType(State)
   local Type = Parser:ParseType(State)
   local ArrayDimensions = {}
+  local PointerLevel = 0
+
+  while Parser:CheckToken(State, "Operator", "*") do
+    PointerLevel = PointerLevel + 1
+    Parser:Advance(State, 1)
+  end
 
   local Name = Parser:Expect(State, "Ident", nil, 1)
+  Type.PointerLevel = Type.PointerLevel + PointerLevel
 
   while Parser:CheckToken(State, "Punct", "[") do
     Parser:Advance(State, 1)
@@ -874,47 +876,6 @@ function Parser:ParseNameWithType(State)
     Type = Type,
     Name = Name.Value,
   }
-end
-
-function Parser:ParseName(State)
-  local Token = Parser:Expect(State, "Ident", nil, 1)
-
-  local Expression = {
-    Kind = "Ident",
-    Name = Token.Value,
-  }
-
-  while Parser.Token do
-    if Parser:CheckToken(State, "Punct", ".") or Parser:CheckToken(State, "Punct", "->") then
-      local Operator = Parser.Token.Value
-      Parser:Advance(State, 1)
-
-      local Member = Parser:Expect(State, "Ident", nil, 1)
-
-      Expression = {
-        Kind = "MemberExpression",
-        Object = Expression,
-        Member = Member.Value,
-        Arrow = Operator == "->",
-      }
-    elseif Parser:CheckToken(State, "Punct", "[") then
-      Parser:Advance(State, 1)
-
-      local Index = Parser:ParseExpression(State)
-
-      Parser:Expect(State, "Punct", "]", 1)
-
-      Expression = {
-        Kind = "IndexExpression",
-        Object = Expression,
-        Index = Index,
-      }
-    else
-      break
-    end
-  end
-
-  return Expression
 end
 
 function Parser:ParseParameterList(State)
@@ -1024,7 +985,7 @@ end
 function Parser:ParseFunctionDeclaration(State, Statement)
   Statement.Kind = "FunctionDeclaration"
   Statement.ReturnType = Parser:ParseType(State)
-  Statement.Name = Parser:ParseName(State)
+  Statement.Name = Parser:ParseExpression(State, nil, true)
   Statement.Parameters = Parser:ParseParameterList(State)
   Statement.Body = Parser:ParseBody(State)
 end
