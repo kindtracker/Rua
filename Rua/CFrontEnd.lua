@@ -49,7 +49,7 @@ local Logger = _G.Logger
     Primary expression: Implemented
     Unary operators: Implemented
     Binary operators: Implemented
-    Assignment operators: Partially implemented
+    Assignment operators: Implemented
     Operator precedence: Implemented
     Parenthesized expressions: Implemented
     Postfix increment/decrement: Implemented
@@ -68,13 +68,13 @@ local Logger = _G.Logger
     Continue: Implemented
     Goto: Not implemented
     Labels: Not implemented
-    Variable declaration: Not implemented
-    Variable assignment: Partially implemented
+    Variable declaration: Implemented
+    Variable assignment: Implemented
     Struct declaration: Not implemented
     Union declaration: Not implemented
     Enum declaration: Not implemented
     Typedef: Not implemented
-    Pointer declaration: Partially implemented
+    Pointer declaration: Implemented
     Array declaration: Implemented
     Array initialization: Not implemented
     Struct initialization: Not implemented
@@ -354,7 +354,10 @@ function Tokenizer:Tokenize(State)
 
       Tokenizer:Advance(State, 1)
 
-      if StringHasLetter(BaseOperators, Tokenizer.Character) or Tokenizer.Character == ">" then
+      if
+        (StringHasLetter(BaseOperators, Tokenizer.Character) or Tokenizer.Character == ">")
+        and not StringHasLetter("*&", Tokenizer.Character)
+      then
         Operator = Operator .. Tokenizer.Character
 
         if Tokenizer.Character == ">" then
