@@ -16,10 +16,10 @@ local Logger = _G.Logger
     Keywords: Implemented
     Punctuation: Partially implemented
     Operators: Partially implemented
-    Strings: Partially implemented (Escape sequences missing)
-    Numbers: Partially implemented (Hexadecimal, octal and floating-point handling needs work)
+    Strings: Implemented
+    Numbers: Partially implemented
     Whitespace: Implemented
-    Comments: Implemented
+    Comments: Not implemented
     Character literals: Implemented
 
   Parser:
@@ -84,18 +84,20 @@ local BaseQuotes = "\"'"
 local Whitespace = "\n\t\r "
 
 local EscapeSequences = {
-  ["a"] = "\a",
-  ["b"] = "\b",
-  ["f"] = "\f",
-  ["n"] = "\n",
-  ["r"] = "\r",
-  ["t"] = "\t",
+  ["a"] = "\x07",
+  ["b"] = "\x08",
+  ["e"] = "\x1b",
+  ["f"] = "\x0c",
+  ["n"] = "\x0a",
+  ["r"] = "\x0d",
+  ["t"] = "\x09",
   ["v"] = "\v",
   ["\\"] = "\\",
   ["'"] = "'",
   ['"'] = '"',
   ["?"] = "?",
   ["0"] = "\0",
+  ["\n"] = "\n",
 }
 
 local Keywords = {
@@ -207,6 +209,32 @@ local UnaryOperators = {
   ["--"] = true,
 }
 
+local function Utf8Char(State, Codepoint)
+  if Codepoint < 0 or Codepoint > 0x10FFFF or (Codepoint >= 0xD800 and Codepoint <= 0xDFFF) then
+    Logger:Error(State, "SyntaxError", "Invalid Unicode codepoint: %06X", Codepoint)
+    return ""
+  end
+
+  if Codepoint < 0x80 then
+    return string.char(Codepoint)
+  elseif Codepoint < 0x800 then
+    return string.char(0xC0 + math.floor(Codepoint / 0x40), 0x80 + Codepoint % 0x40)
+  elseif Codepoint < 0x10000 then
+    return string.char(
+      0xE0 + math.floor(Codepoint / 0x1000),
+      0x80 + math.floor(Codepoint / 0x40) % 0x40,
+      0x80 + Codepoint % 0x40
+    )
+  else
+    return string.char(
+      0xF0 + math.floor(Codepoint / 0x40000),
+      0x80 + math.floor(Codepoint / 0x1000) % 0x40,
+      0x80 + math.floor(Codepoint / 0x40) % 0x40,
+      0x80 + Codepoint % 0x40
+    )
+  end
+end
+
 local function TableHasString(Table, Value)
   for _, Item in pairs(Table) do
     if type(Item) == "string" and Item == Value then
@@ -244,6 +272,7 @@ function Tokenizer:Advance(State, Step)
   Step = Step or 1
 
   local Direction = Step > 0 and 1 or -1
+  local OldCharacter = Tokenizer.Character
 
   Tokenizer.Character = State.File.Content:sub(Tokenizer.Index, Tokenizer.Index)
 
@@ -261,6 +290,8 @@ function Tokenizer:Advance(State, Step)
 
   State.File.Row = Tokenizer.Row
   State.File.Column = Tokenizer.Column
+
+  return OldCharacter
 end
 
 function Tokenizer:NewToken(State, Kind, Value)
@@ -319,16 +350,66 @@ function Tokenizer:Tokenize(State)
       Tokenizer:NewToken(State, Kind, Operator)
       Tokenizer:Advance(State, 1)
     elseif StringHasLetter(BaseQuotes, Tokenizer.Character) then
-      local Quote = Tokenizer.Character
-      Tokenizer:Advance(State, 1)
+      local Quote = Tokenizer:Advance(State, 1)
       local Start = Tokenizer.Index - 1
+      local String = ""
 
       while Tokenizer.Character ~= Quote do
+        if Tokenizer.Character == "\\" then
+          Tokenizer:Advance(State, 1)
+
+          local Escape = Tokenizer.Character
+          local Character = EscapeSequences[Escape]
+
+          if Escape:match("[0-7]") then
+            local Digits = State.File.Content:sub(Tokenizer.Index - 1):match("^[0-7][0-7]?[0-7]?")
+            local Number = tonumber(Digits, 8)
+
+            if Number > 255 then
+              Logger:Error(State, "SyntaxError", "Octal escape out of range: \\%s", Digits)
+            end
+
+            Character = string.char(Number)
+            Tokenizer:Advance(State, #Digits)
+          elseif Escape == "x" then
+            local Digits = State.File.Content:sub(Tokenizer.Index):match("^%x+")
+
+            if not Digits then
+              Logger:Error(State, "SyntaxError", "Invalid hexadecimal escape sequence")
+            end
+
+            local Number = tonumber(Digits, 16)
+
+            if Number > 255 then
+              Logger:Error(State, "SyntaxError", "Hexadecimal escape out of range: %s", Digits)
+            end
+
+            Character = string.char(Number)
+            Tokenizer:Advance(State, #Digits)
+          elseif Escape == "u" or Escape == "U" then
+            local Length = Escape == "u" and 4 or 8
+            local Digits = State.File.Content:sub(Tokenizer.Index, Tokenizer.Index + Length - 1)
+
+            if #Digits ~= Length or not Digits:match("^%x+$") then
+              Logger:Error(State, "SyntaxError", "Invalid Unicode escape sequence")
+            end
+
+            Character = Utf8Char(State, tonumber(Digits, 16))
+            Tokenizer:Advance(State, Length)
+          end
+
+          if not Character then
+            Logger:Error(State, "SyntaxError", "Invalid escape sequence: \\%s", Escape)
+          end
+
+          String = String .. Character
+        else
+          String = String .. Tokenizer.Character
+        end
+
         Tokenizer:Advance(State, 1)
 
-        -- TODO: Handle escape
-
-        if #Tokenizer.Character <= 0 then
+        if #Tokenizer.Character <= 0 or Tokenizer.Character == "\n" then
           Logger:Error(State, "SyntaxError", "Unterminated string")
           break
         end
@@ -336,7 +417,6 @@ function Tokenizer:Tokenize(State)
 
       Tokenizer:Advance(State, -1)
       local End = Tokenizer.Index - 1
-      local String = State.File.Content:sub(Start, End)
 
       local IsCharacter = Quote == "'"
 
