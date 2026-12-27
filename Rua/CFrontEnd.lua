@@ -1,3 +1,23 @@
+--[[
+  This file is part of Rua
+
+  Rua, A multi-language compiler written entirely in Lua.
+  Copyright (C) 2026 Kindtracker
+
+  This program is free software: you can redistribute it and/or modify
+  it under the terms of the GNU General Public License as published by
+  the Free Software Foundation, either version 3 of the License, or
+  any later version.
+
+  This program is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  GNU General Public License for more details.
+
+  You should have received a copy of the GNU General Public License
+  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+]]
+
 local IrGenerators = require("Rua.CIrGenerator")
 local IrGenerator = IrGenerators.IrGenerator
 local TxtIrGenerator = IrGenerators.LuaIrGenerator
@@ -76,10 +96,10 @@ local Logger = _G.Logger
     Typedef: Not implemented
     Pointer declaration: Implemented
     Array declaration: Implemented
-    Array initialization: Not implemented
+    Array initialization: Implemented
     Struct initialization: Not implemented
     Ternary operator: Not implemented
-    Comma operator: Not implemented
+    Comma operator: Implemented
     Cast expressions: Not implemented
     Sizeof: Partially implemented
     Type qualifiers: Not implemented
@@ -635,6 +655,16 @@ function Parser:ParsePrimary(State)
 
     Parser:Expect(State, "Punct", ")", 1)
 
+    if Expression.Kind == "CastExpression" then
+      local Value = Parser:ParseExpression(State)
+
+      Expression = {
+        Kind = "CastExpression",
+        Type = Expression,
+        Value = Value,
+      }
+    end
+
     return Expression
   elseif Token.Kind == "Operator" and UnaryOperators[Token.Value] then
     Parser:Advance(State, 1)
@@ -651,6 +681,16 @@ function Parser:ParsePrimary(State)
     return {
       Kind = "SizeofExpression",
       Value = Parser:ParseExpression(State, 12),
+    }
+  elseif
+    (Token.Kind == "Keyword" and Types[Token.Value])
+    or (Token.Kind == "Operator" and StringHasLetter("*&", Token.Value))
+  then
+    local Type = Parser:ParseType(State)
+
+    return {
+      Kind = "CastExpression",
+      Value = Type,
     }
   end
 
@@ -707,6 +747,16 @@ function Parser:ParseExpression(State, MinPrecedence)
           Object = Left,
           Member = Parser:Expect(State, "Ident", nil, 1).Value,
           Arrow = Token.Value == "->",
+        }
+      elseif Token.Value == "," then
+        Parser:Advance(State, 1)
+
+        local RightExpression = Parser:ParseExpression(State)
+
+        Left = {
+          Kind = "CommaExpression",
+          Left = Left,
+          Right = RightExpression,
         }
       else
         break

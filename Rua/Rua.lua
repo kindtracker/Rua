@@ -1,5 +1,7 @@
 --[[
-  Rua, A Lua compiler written entirely in Lua.
+  This file is part of Rua
+
+  Rua, A multi-language compiler written entirely in Lua.
   Copyright (C) 2026 Kindtracker
 
   This program is free software: you can redistribute it and/or modify
