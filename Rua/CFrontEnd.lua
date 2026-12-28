@@ -1113,7 +1113,9 @@ function Parser:ParseStructDeclaration(State, Statement)
   Statement.Fields = {}
 
   if Parser:CheckToken(State, "Ident") then
-    Statement.Name = Parser:Advance(State, 1)
+    Statement.Name = Parser.Token
+
+    Parser:Advance(State, 1)
   end
 
   Parser:Expect(State, "Punct", "{", 1)
