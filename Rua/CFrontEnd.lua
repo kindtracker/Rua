@@ -651,19 +651,22 @@ function Parser:ParsePrimary(State)
   elseif Token.Kind == "Punct" and Token.Value == "(" then
     Parser:Advance(State, 1)
 
-    local Expression = Parser:ParseExpression(State)
+    if
+      (Parser:CheckToken(State, "Keyword") and Types[Parser.Token.Value])
+      or Parser:CheckToken(State, "Operator", "*")
+    then
+      local Type = Parser:ParseType(State)
+      Parser:Expect(State, "Punct", ")", 1)
 
-    Parser:Expect(State, "Punct", ")", 1)
-
-    if Expression.Kind == "CastExpression" then
-      local Value = Parser:ParseExpression(State)
-
-      Expression = {
+      return {
         Kind = "CastExpression",
-        Type = Expression,
-        Value = Value,
+        Type = Type,
+        Value = Parser:ParseExpression(State, 12),
       }
     end
+
+    local Expression = Parser:ParseExpression(State)
+    Parser:Expect(State, "Punct", ")", 1)
 
     return Expression
   elseif Token.Kind == "Operator" and UnaryOperators[Token.Value] then
