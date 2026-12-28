@@ -97,23 +97,24 @@ local Logger = _G.Logger
     Pointer declaration: Implemented
     Array declaration: Implemented
     Array initialization: Implemented
-    Struct initialization: Not implemented
-    Ternary operator: Not implemented
+    Struct initialization: Implemented
+    Ternary operator: Implemented
     Comma operator: Implemented
     Cast expressions: Implemented
-    Sizeof: Not implemented
     Type qualifiers: Implemented
     Storage classes: Not implemented
     Variadic functions: Not implemented
     Empty statements: Implemented
 
   AST Desugar:
+    Sizeof: Not implemented
+
   IR Generator:
   Text IR Generator:
 ]]
 
 local BaseIdent = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"
-local BasePunct = "(){}[];,:."
+local BasePunct = "(){}[]?;,:."
 local BaseDigits = "0123456789"
 local BaseOperators = "=<>!&|+-*/^%"
 local BaseQuotes = "\"'"
@@ -643,6 +644,25 @@ function Parser:ParsePrimary(State)
     return Parser:ParseInitializerList(State)
   end
 
+  if Parser:CheckToken(State, "Punct", ".") then
+    Parser:Advance(State, 1)
+
+    if Parser.Token.Kind == "Ident" then
+      local Name = Parser.Token
+
+      Parser:Advance(State, 1)
+      Parser:Expect(State, "Operator", "=", 1)
+
+      return {
+        Kind = "Ident",
+        Name = Name,
+        Value = Parser:ParseExpression(State),
+      }
+    else
+      Logger:Error(State, "SyntaxError", "Unexpected token '%s' in expression", Parser.Token.Value)
+    end
+  end
+
   if TableHasString({ "Number", "String", "Character" }, Token.Kind) then
     Parser:Advance(State, 1)
 
@@ -766,6 +786,21 @@ function Parser:ParseExpression(State, MinPrecedence, IsName)
           Left = Left,
           Right = RightExpression,
         }
+      elseif Token.Value == "?" and MinPrecedence <= 2 then
+        Parser:Advance(State, 1)
+
+        local LeftExpression = Parser:ParseExpression(State)
+
+        Parser:Expect(State, "Punct", ":", 1)
+
+        local RightExpression = Parser:ParseExpression(State)
+
+        Left = {
+          Kind = "TernaryExpression",
+          Left = LeftExpression,
+          Right = RightExpression,
+          Condition = Left,
+        }
       else
         break
       end
@@ -785,6 +820,8 @@ function Parser:ParseExpression(State, MinPrecedence, IsName)
       end
 
       Parser:Advance(State, 1)
+
+      Logger:PrintTable(Left)
 
       Left = {
         Kind = Info[1] == 1 and "VariableAssign" or "BinaryExpression",
@@ -1158,11 +1195,15 @@ function Parser:ParseEnumDeclaration(State, Statement)
 
     if Parser:CheckToken(State, "Punct", ",") then
       Parser:Advance(State, 1)
+    elseif Parser:CheckToken(State, "Operator", "=") then
+      Parser:Advance(State, 1)
+
+      Field.Value = Parser:ParseExpression(State)
     else
       if Parser:CheckToken(State, "Punct", "}") then
         break
       else
-        Logger:Expect(State, "Punct", "}")
+        Parser:Expect(State, "Punct", "}")
       end
     end
   end
