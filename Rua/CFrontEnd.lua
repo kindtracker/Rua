@@ -46,10 +46,10 @@ local Logger = _G.Logger
   Tokenizer:
     Identifiers: Implemented
     Keywords: Implemented
-    Punctuation: Partially implemented
-    Operators: Partially implemented
+    Punctuation: Implemented
+    Operators: Implemented
     Strings: Implemented
-    Numbers: Partially implemented
+    Numbers: Implemented
     Whitespace: Implemented
     Comments: Implemented
     Character literals: Implemented
@@ -100,12 +100,12 @@ local Logger = _G.Logger
     Struct initialization: Not implemented
     Ternary operator: Not implemented
     Comma operator: Implemented
-    Cast expressions: Not implemented
-    Sizeof: Partially implemented
-    Type qualifiers: Not implemented
+    Cast expressions: Implemented
+    Sizeof: Not implemented
+    Type qualifiers: Implemented
     Storage classes: Not implemented
     Variadic functions: Not implemented
-    Empty statements: Not implemented
+    Empty statements: Implemented
 
   AST Desugar:
   IR Generator:
