@@ -78,9 +78,9 @@ local Logger = _G.Logger
     Pointer member access (->): Implemented
     If: Implemented
     Else: Implemented
-    Switch: Not implemented
-    Case: Not implemented
-    Default: Not implemented
+    Switch: Implemented
+    Case: Implemented
+    Default: Implemented
     While: Implemented
     Do-while: Implemented
     For: Implemented
@@ -102,7 +102,7 @@ local Logger = _G.Logger
     Comma operator: Implemented
     Cast expressions: Implemented
     Type qualifiers: Implemented
-    Storage classes: Not implemented
+    Storage classes: Implemented
     Variadic functions: Not implemented
     Empty statements: Implemented
 
@@ -821,8 +821,6 @@ function Parser:ParseExpression(State, MinPrecedence, IsName)
 
       Parser:Advance(State, 1)
 
-      Logger:PrintTable(Left)
-
       Left = {
         Kind = Info[1] == 1 and "VariableAssign" or "BinaryExpression",
         Operator = Token.Value,
@@ -1064,7 +1062,12 @@ function Parser:ParseIf(State, Statement)
   Parser:Expect(State, "Keyword", "if", 1)
 
   Statement.Kind = "If"
+
+  Parser:Expect(State, "Punct", "(", 1)
+
   Statement.Condition = Parser:ParseExpression(State)
+
+  Parser:Expect(State, "Punct", ")", 1)
 
   if Parser:CheckToken(State, "Punct", "{") then
     Statement.Body = Parser:ParseBody(State)
@@ -1253,6 +1256,36 @@ function Parser:ParseVariableDeclaration(State, Statement)
   Parser:Expect(State, "Punct", ";", 1)
 end
 
+function Parser:ParseSwitch(State, Statement)
+  Parser:Expect(State, "Keyword", "switch", 1)
+
+  Statement.Kind = "Switch"
+
+  Parser:Expect(State, "Punct", "(", 1)
+
+  Statement.Condition = Parser:ParseExpression(State)
+
+  Parser:Expect(State, "Punct", ")", 1)
+
+  Statement.Body = Parser:ParseBody(State)
+end
+
+function Parser:ParseCase(State, Statement)
+  Parser:Expect(State, "Keyword", "case")
+
+  Statement.Kind = "Case"
+  Statement.Condition = Parser:ParseExpression(State)
+
+  Parser:Expect(State, "Punct", ":")
+end
+
+function Parser:ParseDefault(State, Statement)
+  Parser:Expect(State, "Keyword", "default")
+  Parser:Expect(State, "Punct", ":")
+
+  Statement.Kind = "Default"
+end
+
 function Parser:ParseStatement(State)
   local Token = Parser.Token
   local Statement = {}
@@ -1313,6 +1346,12 @@ function Parser:ParseStatement(State)
       Parser:ParseContinue(State, Statement)
     elseif Token.Value == "for" then
       Parser:ParseFor(State, Statement)
+    elseif Token.Value == "switch" then
+      Parser:ParseSwitch(State, Statement)
+    elseif Token.Value == "case" then
+      Parser:ParseCase(State, Statement)
+    elseif Token.Value == "default" then
+      Parser:ParseDefault(State, Statement)
     end
   elseif Parser:CheckToken(State, "Ident") then
     local Expression = Parser:ParseExpression(State)
