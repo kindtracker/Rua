@@ -90,7 +90,7 @@ local Logger = _G.Logger
     Labels: Not implemented
     Variable declaration: Implemented
     Variable assignment: Implemented
-    Struct declaration: Not implemented
+    Struct declaration: Implemented
     Union declaration: Not implemented
     Enum declaration: Not implemented
     Typedef: Not implemented
@@ -786,8 +786,8 @@ function Parser:ParseExpression(State, MinPrecedence, IsName)
       Left = {
         Kind = Info[1] == 1 and "VariableAssign" or "BinaryExpression",
         Operator = Token.Value,
-        Left = Left,
-        Right = Parser:ParseExpression(State, Info[2] and Info[1] or Info[1] + 1),
+        [Info[1] ~= 1 and "Left" or "Name"] = Left,
+        [Info[1] ~= 1 and "Right" or "Value"] = Parser:ParseExpression(State, Info[2] and Info[1] or Info[1] + 1),
       }
     end
   end
@@ -810,7 +810,23 @@ function Parser:ParseType(State)
 
     if Value == "*" then
       PointerLevel = PointerLevel + 1
-    elseif Category:find("Base") then
+    elseif Category == "BaseButNonBase" then
+      if BaseType then
+        Logger:Error(State, "SyntaxError", "Conflicting type specifiers")
+      end
+
+      BaseType = Value
+      Parser:Advance(State, 1)
+
+      local TypeName = Parser:Expect(State, "Ident", nil, 1)
+
+      BaseType = {
+        Kind = Value,
+        Name = TypeName,
+      }
+
+      goto continue
+    elseif Category == "Base" then
       if BaseType then
         Logger:Error(
           State,
@@ -831,6 +847,8 @@ function Parser:ParseType(State)
     end
 
     Parser:Advance(State, 1)
+
+    ::continue::
   end
 
   if not BaseType then
@@ -1088,6 +1106,30 @@ function Parser:ParseFor(State, Statement)
   end
 end
 
+function Parser:ParseStructDeclaration(State, Statement)
+  Parser:Expect(State, "Keyword", "struct", 1)
+
+  Statement.Kind = "StructDeclaration"
+  Statement.Fields = {}
+
+  if Parser:CheckToken(State, "Ident") then
+    Statement.Name = Parser:Advance(State, 1)
+  end
+
+  Parser:Expect(State, "Punct", "{", 1)
+
+  while Parser:CheckToken(State, "Keyword") and Types[Parser.Token.Value] do
+    local Field = Parser:ParseNameWithType(State)
+
+    table.insert(Statement.Fields, Field)
+
+    Parser:Expect(State, "Punct", ";", 1)
+  end
+
+  Parser:Expect(State, "Punct", "}", 1)
+  Parser:Expect(State, "Punct", ";", 1)
+end
+
 function Parser:ParseVariableDeclaration(State, Statement)
   local Name = Parser:ParseNameWithType(State)
 
@@ -1108,7 +1150,27 @@ function Parser:ParseStatement(State)
   local Statement = {}
 
   if Parser:CheckToken(State, "Keyword") then
-    if Types[Token.Value] ~= nil then
+    if Token.Value == "struct" then
+      local Start = Parser.Index
+
+      Parser:Advance(State, 1)
+
+      if Parser:CheckToken(State, "Ident") then
+        Parser:Advance(State, 1)
+      end
+
+      if Parser:CheckToken(State, "Punct", "{") then
+        Parser.Index = Start
+        Parser:Advance(State, 0)
+
+        Parser:ParseStructDeclaration(State, Statement)
+      else
+        Parser.Index = Start
+        Parser:Advance(State, 0)
+
+        Parser:ParseVariableDeclaration(State, Statement)
+      end
+    elseif Types[Token.Value] ~= nil then
       local Offset = 1
 
       while Parser:CheckToken(State, "Operator", "*", Offset) do
@@ -1140,17 +1202,7 @@ function Parser:ParseStatement(State)
   elseif Parser:CheckToken(State, "Ident") then
     local Expression = Parser:ParseExpression(State)
 
-    if Expression.Kind == "VariableAssign" then
-      Statement = Expression
-      Statement.Kind = "VariableAssign"
-    elseif Expression.Kind == "FunctionCall" then
-      Statement.Kind = "FunctionCall"
-      Statement.Name = Expression.Name
-      Statement.Arguments = Expression.Arguments
-    else
-      Statement.Kind = "ExpressionStatement"
-      Statement.Expression = Expression
-    end
+    Statement = Expression
 
     Parser:Expect(State, "Punct", ";", 1)
   elseif Parser:CheckToken(State, "Punct", ";") then
