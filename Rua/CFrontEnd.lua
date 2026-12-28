@@ -92,7 +92,7 @@ local Logger = _G.Logger
     Variable assignment: Implemented
     Struct declaration: Implemented
     Union declaration: Not implemented
-    Enum declaration: Not implemented
+    Enum declaration: Implemented
     Typedef: Not implemented
     Pointer declaration: Implemented
     Array declaration: Implemented
@@ -1132,6 +1132,42 @@ function Parser:ParseStructDeclaration(State, Statement)
   Parser:Expect(State, "Punct", ";", 1)
 end
 
+function Parser:ParseEnumDeclaration(State, Statement)
+  Parser:Expect(State, "Keyword", "enum", 1)
+
+  Statement.Kind = "EnumDeclaration"
+  Statement.Fields = {}
+
+  if Parser:CheckToken(State, "Ident") then
+    Statement.Name = Parser.Token
+
+    Parser:Advance(State, 1)
+  end
+
+  Parser:Expect(State, "Punct", "{", 1)
+
+  while Parser:CheckToken(State, "Ident") do
+    local Field = Parser.Token
+
+    table.insert(Statement.Fields, Field)
+
+    Parser:Advance(State, 1)
+
+    if Parser:CheckToken(State, "Punct", ",") then
+      Parser:Advance(State, 1)
+    else
+      if Parser:CheckToken(State, "Punct", "}") then
+        break
+      else
+        Logger:Expect(State, "Punct", "}")
+      end
+    end
+  end
+
+  Parser:Expect(State, "Punct", "}", 1)
+  Parser:Expect(State, "Punct", ";", 1)
+end
+
 function Parser:ParseVariableDeclaration(State, Statement)
   local Name = Parser:ParseNameWithType(State)
 
@@ -1152,7 +1188,8 @@ function Parser:ParseStatement(State)
   local Statement = {}
 
   if Parser:CheckToken(State, "Keyword") then
-    if Token.Value == "struct" then
+    if TableHasString({ "struct", "enum" }, Parser.Token.Value) then
+      local FirstToken = Parser.Token
       local Start = Parser.Index
 
       Parser:Advance(State, 1)
@@ -1165,7 +1202,11 @@ function Parser:ParseStatement(State)
         Parser.Index = Start
         Parser:Advance(State, 0)
 
-        Parser:ParseStructDeclaration(State, Statement)
+        if FirstToken.Value == "struct" then
+          Parser:ParseStructDeclaration(State, Statement)
+        elseif FirstToken.Value == "enum" then
+          Parser:ParseEnumDeclaration(State, Statement)
+        end
       else
         Parser.Index = Start
         Parser:Advance(State, 0)
