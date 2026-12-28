@@ -86,8 +86,8 @@ local Logger = _G.Logger
     For: Implemented
     Break: Implemented
     Continue: Implemented
-    Goto: Not implemented
-    Labels: Not implemented
+    Goto: Implemented
+    Labels: Implemented
     Variable declaration: Implemented
     Variable assignment: Implemented
     Struct declaration: Implemented
@@ -1271,19 +1271,35 @@ function Parser:ParseSwitch(State, Statement)
 end
 
 function Parser:ParseCase(State, Statement)
-  Parser:Expect(State, "Keyword", "case")
+  Parser:Expect(State, "Keyword", "case", 1)
 
   Statement.Kind = "Case"
   Statement.Condition = Parser:ParseExpression(State)
 
-  Parser:Expect(State, "Punct", ":")
+  Parser:Expect(State, "Punct", ":", 1)
 end
 
 function Parser:ParseDefault(State, Statement)
-  Parser:Expect(State, "Keyword", "default")
-  Parser:Expect(State, "Punct", ":")
+  Parser:Expect(State, "Keyword", "default", 1)
+  Parser:Expect(State, "Punct", ":", 1)
 
   Statement.Kind = "Default"
+end
+
+function Parser:ParseGoto(State, Statement)
+  Parser:Expect(State, "Keyword", "goto", 1)
+
+  Statement.Kind = "Goto"
+  Statement.Target = Parser:Advance(State, 1)
+
+  Parser:Expect(State, "Punct", ";", 1)
+end
+
+function Parser:ParseLabel(State, Statement)
+  Statement.Kind = "Label"
+  Statement.Name = Parser:Expect(State, "Ident", nil, 1)
+
+  Parser:Expect(State, "Punct", ":", 1)
 end
 
 function Parser:ParseStatement(State)
@@ -1352,13 +1368,24 @@ function Parser:ParseStatement(State)
       Parser:ParseCase(State, Statement)
     elseif Token.Value == "default" then
       Parser:ParseDefault(State, Statement)
+    elseif Token.Value == "goto" then
+      Parser:ParseGoto(State, Statement)
     end
   elseif Parser:CheckToken(State, "Ident") then
-    local Expression = Parser:ParseExpression(State)
+    Parser:Advance(State, 1)
 
-    Statement = Expression
+    if Parser:CheckToken(State, "Punct", ":") then
+      Parser:Advance(State, -1)
+      Parser:ParseLabel(State, Statement)
+    else
+      Parser:Advance(State, -1)
 
-    Parser:Expect(State, "Punct", ";", 1)
+      local Expression = Parser:ParseExpression(State)
+
+      Statement = Expression
+
+      Parser:Expect(State, "Punct", ";", 1)
+    end
   elseif Parser:CheckToken(State, "Punct", ";") then
     Parser:Advance(State, 1)
   elseif Parser:CheckToken(State, "Comment") then
