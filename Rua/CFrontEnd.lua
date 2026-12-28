@@ -91,7 +91,7 @@ local Logger = _G.Logger
     Variable declaration: Implemented
     Variable assignment: Implemented
     Struct declaration: Implemented
-    Union declaration: Not implemented
+    Union declaration: Implemented
     Enum declaration: Implemented
     Typedef: Not implemented
     Pointer declaration: Implemented
@@ -351,7 +351,7 @@ function Tokenizer:Tokenize(State)
     elseif StringHasLetter(BaseIdent, Tokenizer.Character) then
       local Start = Tokenizer.Index - 1
 
-      while StringHasLetter(BaseIdent, Tokenizer.Character) do
+      while StringHasLetter(BaseIdent .. BaseDigits, Tokenizer.Character) do
         Tokenizer:Advance(State, 1)
       end
 
@@ -425,7 +425,10 @@ function Tokenizer:Tokenize(State)
         Kind = "Comment"
       end
 
-      Tokenizer:NewToken(State, Kind, Operator)
+      if Kind ~= "Comment" then
+        Tokenizer:NewToken(State, Kind, Operator)
+      end
+
       Tokenizer:Advance(State, 1)
     elseif StringHasLetter(BaseQuotes, Tokenizer.Character) then
       local Quote = Tokenizer:Advance(State, 1)
@@ -1168,6 +1171,32 @@ function Parser:ParseEnumDeclaration(State, Statement)
   Parser:Expect(State, "Punct", ";", 1)
 end
 
+function Parser:ParseUnionDeclaration(State, Statement)
+  Parser:Expect(State, "Keyword", "union", 1)
+
+  Statement.Kind = "UnionDeclaration"
+  Statement.Fields = {}
+
+  if Parser:CheckToken(State, "Ident") then
+    Statement.Name = Parser.Token
+
+    Parser:Advance(State, 1)
+  end
+
+  Parser:Expect(State, "Punct", "{", 1)
+
+  while Parser:CheckToken(State, "Keyword") and Types[Parser.Token.Value] do
+    local Field = Parser:ParseNameWithType(State)
+
+    table.insert(Statement.Fields, Field)
+
+    Parser:Expect(State, "Punct", ";", 1)
+  end
+
+  Parser:Expect(State, "Punct", "}", 1)
+  Parser:Expect(State, "Punct", ";", 1)
+end
+
 function Parser:ParseVariableDeclaration(State, Statement)
   local Name = Parser:ParseNameWithType(State)
 
@@ -1188,7 +1217,7 @@ function Parser:ParseStatement(State)
   local Statement = {}
 
   if Parser:CheckToken(State, "Keyword") then
-    if TableHasString({ "struct", "enum" }, Parser.Token.Value) then
+    if TableHasString({ "struct", "enum", "union" }, Parser.Token.Value) then
       local FirstToken = Parser.Token
       local Start = Parser.Index
 
@@ -1206,6 +1235,8 @@ function Parser:ParseStatement(State)
           Parser:ParseStructDeclaration(State, Statement)
         elseif FirstToken.Value == "enum" then
           Parser:ParseEnumDeclaration(State, Statement)
+        elseif FirstToken.Value == "union" then
+          Parser:ParseUnionDeclaration(State, Statement)
         end
       else
         Parser.Index = Start
