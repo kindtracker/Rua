@@ -103,7 +103,7 @@ local Logger = _G.Logger
     Cast expressions: Implemented
     Type qualifiers: Implemented
     Storage classes: Implemented
-    Variadic functions: Not implemented
+    Variadic functions: Implemented
     Empty statements: Implemented
 
   AST Desugar:
@@ -367,8 +367,25 @@ function Tokenizer:Tokenize(State)
     elseif StringHasLetter(BasePunct, Tokenizer.Character) then
       local Punct = Tokenizer.Character
 
-      Tokenizer:NewToken(State, "Punct", Punct)
-      Tokenizer:Advance(State, 1)
+      if Tokenizer.Character == "." then
+        Tokenizer:Advance(State, 1)
+
+        if Tokenizer.Character == "." then
+          Tokenizer:Advance(State, 1)
+
+          if Tokenizer.Character == "." then
+            Tokenizer:NewToken(State, "Ident", "...")
+            Tokenizer:Advance(State, 1)
+          else
+            Tokenizer:Advance(State, -2)
+          end
+        else
+          Tokenizer:Advance(State, -1)
+        end
+      else
+        Tokenizer:NewToken(State, "Punct", Punct)
+        Tokenizer:Advance(State, 1)
+      end
     elseif StringHasLetter(BaseOperators, Tokenizer.Character) then
       local Operator = Tokenizer.Character
       local Kind = "Operator"
@@ -944,6 +961,8 @@ function Parser:ParseParameterList(State)
 
   if Parser:CheckToken(State, "Keyword", "void") then
     Parser:Advance(State, 1)
+    Parser:Expect(State, "Punct", ")", 1)
+
     return Parameters
   end
 
