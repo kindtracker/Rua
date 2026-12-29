@@ -42,6 +42,9 @@ local Logger = _G.Logger
     Error: Not implemented
     Pragma: Not implemented
     Defined: Not implemented
+    Sizeof: Not implemented
+    String concatenation: Not implemented
+    Token concatenation: Not implemented
 
   Tokenizer:
     Identifiers: Implemented
@@ -53,10 +56,6 @@ local Logger = _G.Logger
     Whitespace: Implemented
     Comments: Implemented
     Character literals: Implemented
-
-  Postprocessor:
-    String concatenation: Not implemented
-    Token concatenation: Not implemented
 
   Parser:
     Function declaration: Implemented
@@ -93,7 +92,7 @@ local Logger = _G.Logger
     Struct declaration: Implemented
     Union declaration: Implemented
     Enum declaration: Implemented
-    Typedef: Not implemented
+    Typedef: Implemented
     Pointer declaration: Implemented
     Array declaration: Implemented
     Array initialization: Implemented
@@ -107,7 +106,6 @@ local Logger = _G.Logger
     Empty statements: Implemented
 
   AST Desugar:
-    Sizeof: Not implemented
 
   IR Generator:
   Text IR Generator:
@@ -182,7 +180,6 @@ local Types = {
   register = "StorageClass",
   static = "StorageClass",
   extern = "StorageClass",
-  typedef = "StorageClass",
   const = "Qualifier",
   volatile = "Qualifier",
   restrict = "Qualifier",
@@ -368,19 +365,14 @@ function Tokenizer:Tokenize(State)
       local Punct = Tokenizer.Character
 
       if Tokenizer.Character == "." then
-        Tokenizer:Advance(State, 1)
+        local Next = State.File.Content:sub(Tokenizer.Index, Tokenizer.Index + 1)
 
-        if Tokenizer.Character == "." then
-          Tokenizer:Advance(State, 1)
-
-          if Tokenizer.Character == "." then
-            Tokenizer:NewToken(State, "Ident", "...")
-            Tokenizer:Advance(State, 1)
-          else
-            Tokenizer:Advance(State, -2)
-          end
+        if Next == ".." then
+          Tokenizer:NewToken(State, "Ident", "...")
+          Tokenizer:Advance(State, 3)
         else
-          Tokenizer:Advance(State, -1)
+          Tokenizer:NewToken(State, "Punct", ".")
+          Tokenizer:Advance(State, 1)
         end
       else
         Tokenizer:NewToken(State, "Punct", Punct)
@@ -527,6 +519,8 @@ function Tokenizer:Tokenize(State)
       local FirstDigit = Tokenizer.Character
       local Base = 10
 
+      -- TODO: Fix hex
+
       while StringHasLetter(BaseDigits, Tokenizer.Character) do
         Tokenizer:Advance(State, 1)
 
@@ -579,6 +573,7 @@ end
 function Parser:Reset(State)
   Parser.Index = 1
   Parser.Token = {}
+  State.Typedefs = State.Typedefs or {}
 end
 
 function Parser:Advance(State, Step)
@@ -858,10 +853,23 @@ function Parser:ParseType(State)
   local PointerLevel = 0
 
   while
-    (Parser:CheckToken(State, "Keyword") and Types[Parser.Token.Value]) or Parser:CheckToken(State, "Operator", "*")
+    (Parser:CheckToken(State, "Keyword") and Types[Parser.Token.Value])
+    or (Parser:CheckToken(State, "Ident") and State.Typedefs[Parser.Token.Value])
+    or Parser:CheckToken(State, "Operator", "*")
   do
     local Value = Parser.Token.Value
     local Category = Types[Value]
+
+    if State.Typedefs[Value] then
+      BaseType = {
+        Kind = "Typedef",
+        Name = Value,
+        Type = State.Typedefs[Value],
+      }
+
+      Parser:Advance(State, 1)
+      goto continue
+    end
 
     if Value == "*" then
       PointerLevel = PointerLevel + 1
@@ -873,7 +881,11 @@ function Parser:ParseType(State)
       BaseType = Value
       Parser:Advance(State, 1)
 
-      local TypeName = Parser:Expect(State, "Ident", nil, 1)
+      local TypeName
+
+      if Parser:CheckToken(State, "Ident") then
+        TypeName = Parser:Expect(State, "Ident", nil, 1)
+      end
 
       BaseType = {
         Kind = Value,
@@ -929,7 +941,14 @@ function Parser:ParseNameWithType(State)
     Parser:Advance(State, 1)
   end
 
-  local Name = Parser:Expect(State, "Ident", nil, 1)
+  local Name
+
+  if Parser:CheckToken(State, "Ident") then
+    Name = Parser.Token.Value
+
+    Parser:Advance(State, 1)
+  end
+
   Type.PointerLevel = Type.PointerLevel + PointerLevel
 
   while Parser:CheckToken(State, "Punct", "[") do
@@ -950,7 +969,7 @@ function Parser:ParseNameWithType(State)
 
   return {
     Type = Type,
-    Name = Name.Value,
+    Name = Name,
   }
 end
 
@@ -1168,7 +1187,7 @@ function Parser:ParseFor(State, Statement)
   end
 end
 
-function Parser:ParseStructDeclaration(State, Statement)
+function Parser:ParseStructDeclaration(State, Statement, IsTypedef)
   Parser:Expect(State, "Keyword", "struct", 1)
 
   Statement.Kind = "StructDeclaration"
@@ -1176,7 +1195,6 @@ function Parser:ParseStructDeclaration(State, Statement)
 
   if Parser:CheckToken(State, "Ident") then
     Statement.Name = Parser.Token
-
     Parser:Advance(State, 1)
   end
 
@@ -1184,13 +1202,16 @@ function Parser:ParseStructDeclaration(State, Statement)
 
   while Parser:CheckToken(State, "Keyword") and Types[Parser.Token.Value] do
     local Field = Parser:ParseNameWithType(State)
-
     table.insert(Statement.Fields, Field)
-
     Parser:Expect(State, "Punct", ";", 1)
   end
 
   Parser:Expect(State, "Punct", "}", 1)
+
+  if IsTypedef then
+    Statement.Alias = Parser:Expect(State, "Ident", nil, 1).Value
+  end
+
   Parser:Expect(State, "Punct", ";", 1)
 end
 
@@ -1231,6 +1252,11 @@ function Parser:ParseEnumDeclaration(State, Statement)
   end
 
   Parser:Expect(State, "Punct", "}", 1)
+
+  if IsTypedef then
+    Statement.Alias = Parser:Expect(State, "Ident", nil, 1).Value
+  end
+
   Parser:Expect(State, "Punct", ";", 1)
 end
 
@@ -1257,6 +1283,11 @@ function Parser:ParseUnionDeclaration(State, Statement)
   end
 
   Parser:Expect(State, "Punct", "}", 1)
+
+  if IsTypedef then
+    Statement.Alias = Parser:Expect(State, "Ident", nil, 1).Value
+  end
+
   Parser:Expect(State, "Punct", ";", 1)
 end
 
@@ -1319,6 +1350,35 @@ function Parser:ParseLabel(State, Statement)
   Statement.Name = Parser:Expect(State, "Ident", nil, 1)
 
   Parser:Expect(State, "Punct", ":", 1)
+end
+
+function Parser:ParseTypedef(State, Statement)
+  Parser:Expect(State, "Keyword", "typedef", 1)
+
+  Statement.Kind = "Typedef"
+
+  if Parser:CheckToken(State, "Keyword") and TableHasString({ "struct", "union", "enum" }, Parser.Token.Value) then
+    local Kind = Parser.Token.Value
+    local Type = {}
+
+    if Kind == "struct" then
+      Parser:ParseStructDeclaration(State, Type, true)
+    elseif Kind == "union" then
+      Parser:ParseUnionDeclaration(State, Type, true)
+    else
+      Parser:ParseEnumDeclaration(State, Type, true)
+    end
+
+    Statement.Type = Type
+    Statement.Name = Type.Alias
+    State.Typedefs[Statement.Name] = Statement.Type
+  else
+    Statement.Type = Parser:ParseType(State)
+    Statement.Name = Parser:Expect(State, "Ident", nil, 1).Value
+    State.Typedefs[Statement.Name] = Statement.Type
+
+    Parser:Expect(State, "Punct", ";", 1)
+  end
 end
 
 function Parser:ParseStatement(State)
@@ -1389,11 +1449,17 @@ function Parser:ParseStatement(State)
       Parser:ParseDefault(State, Statement)
     elseif Token.Value == "goto" then
       Parser:ParseGoto(State, Statement)
+    elseif Token.Value == "typedef" then
+      Parser:ParseTypedef(State, Statement)
     end
   elseif Parser:CheckToken(State, "Ident") then
     Parser:Advance(State, 1)
 
-    if Parser:CheckToken(State, "Punct", ":") then
+    if State.Typedefs[Token.Value] then
+      Parser:Advance(State, -1)
+
+      Parser:ParseVariableDeclaration(State, Statement)
+    elseif Parser:CheckToken(State, "Punct", ":") then
       Parser:Advance(State, -1)
       Parser:ParseLabel(State, Statement)
     else
