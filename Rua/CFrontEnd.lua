@@ -23,6 +23,7 @@ local IrGenerator = IrGenerators.IrGenerator
 local TxtIrGenerator = IrGenerators.LuaIrGenerator
 local BytecodeGenerator = IrGenerators.BytecodeGenerator
 
+local Preprocessor = {}
 local Tokenizer = {}
 local Parser = {}
 local AstDesugar = {}
@@ -110,6 +111,12 @@ local Logger = _G.Logger
   IR Generator:
   Text IR Generator:
 ]]
+
+-- Constants:
+
+local SystemHeaders = {
+  "/usr/include/",
+}
 
 local BaseIdent = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"
 local BasePunct = "(){}[]?;,:."
@@ -295,11 +302,127 @@ local function GenerateRandomName()
   return "__Rua_" .. table.concat(Result)
 end
 
+function Preprocessor:Reset(State)
+  Preprocessor.Index = 1
+  Preprocessor.Row = 1
+  Preprocessor.Column = 1
+  Preprocessor.Character = ""
+end
+
+function Preprocessor:Advance(State, Step)
+  Step = Step or 1
+
+  local Direction = Step > 0 and 1 or -1
+  local OldCharacter = Preprocessor.Character
+
+  Preprocessor.Character = State.File.Content:sub(Preprocessor.Index, Preprocessor.Index)
+
+  for Idx = 1, math.abs(Step) do
+    Preprocessor.Character = State.File.Content:sub(Preprocessor.Index, Preprocessor.Index)
+    Preprocessor.Index = Preprocessor.Index + Direction
+
+    if Preprocessor.Character == "\n" then
+      Preprocessor.Row = Preprocessor.Row + 1
+      Preprocessor.Column = 1
+    else
+      Preprocessor.Column = Preprocessor.Column + 1
+    end
+  end
+
+  State.File.Row = Preprocessor.Row
+  State.File.Column = Preprocessor.Column
+
+  return OldCharacter
+end
+
+function Preprocessor:Preprocess(State)
+  local NewLine = true
+  local NewFile = ""
+
+  Preprocessor:Advance(State, 0)
+
+  while #Preprocessor.Character > 0 do
+    if StringHasLetter(Whitespace, Preprocessor.Character) then
+      NewFile = NewFile .. Preprocessor.Character
+
+      if Preprocessor.Character == "\n" then
+        NewLine = true
+      end
+
+      Preprocessor:Advance(State, 1)
+
+      goto continue
+    elseif NewLine then
+      if Preprocessor.Character == "#" then
+        local Start = Preprocessor.Index
+
+        Preprocessor:Advance(State, 1)
+
+        while StringHasLetter(BaseIdent, Preprocessor.Character) do
+          Preprocessor:Advance(State, 1)
+        end
+
+        local End = Preprocessor.Index - 1
+        local Macro = State.File.Content:sub(Start, End)
+
+        while #Preprocessor.Character > 0 and Preprocessor.Character ~= "\n" do
+          Preprocessor:Advance(State, 1)
+        end
+      end
+
+      NewLine = false
+    elseif Preprocessor.Character == "/" then
+      Preprocessor:Advance(State, 1)
+
+      if Preprocessor.Character == "/" then
+        Preprocessor:Advance(State, 1)
+
+        while #Preprocessor.Character > 0 and Preprocessor.Character ~= "\n" do
+          Preprocessor:Advance(State, 1)
+        end
+
+        Preprocessor:Advance(State, -1)
+      elseif Preprocessor.Character == "*" then
+        Preprocessor:Advance(State, 1)
+
+        while #Preprocessor.Character > 0 do
+          local FirstStep = false
+
+          if Preprocessor.Character == "*" then
+            FirstStep = true
+          else
+            FirstStep = false
+          end
+
+          Preprocessor:Advance(State, 1)
+
+          if FirstStep and Preprocessor.Character == "/" then
+            break
+          end
+        end
+      else
+        Preprocessor:Advance(State, -1)
+      end
+    else
+      NewFile = NewFile .. Preprocessor.Character
+      NewLine = false
+
+      Preprocessor:Advance(State, 1)
+    end
+
+    ::continue::
+  end
+
+  State.File.Content = NewFile
+end
+
 function Tokenizer:Reset(State)
+  Preprocessor:Reset(State)
+
   Tokenizer.Index = 1
   Tokenizer.Row = 1
   Tokenizer.Column = 1
-  Tokenizer.Character = {}
+  Tokenizer.Character = ""
 end
 
 function Tokenizer:Advance(State, Step)
@@ -340,11 +463,16 @@ function Tokenizer:NewToken(State, Kind, Value)
 end
 
 function Tokenizer:Tokenize(State)
+  Preprocessor:Preprocess(State)
+
+  --  io.open("Dev/test.c", "w"):write(State.File.Content)
+
   Tokenizer:Advance(State, 0)
 
   while #Tokenizer.Character > 0 do
     if StringHasLetter(Whitespace, Tokenizer.Character) then
       Tokenizer:Advance(State, 1)
+
       goto continue
     elseif StringHasLetter(BaseIdent, Tokenizer.Character) then
       local Start = Tokenizer.Index - 1
@@ -397,48 +525,7 @@ function Tokenizer:Tokenize(State)
         Tokenizer:Advance(State, -1)
       end
 
-      if Operator == "//" then
-        Tokenizer:Advance(State, 1)
-
-        local Start = Tokenizer.Index - 1
-
-        while #Tokenizer.Character > 0 and Tokenizer.Character ~= "\n" do
-          Tokenizer:Advance(State, 1)
-        end
-
-        local End = Tokenizer.Index - 2
-        Operator = State.File.Content:sub(Start, End)
-        Kind = "Comment"
-
-        Tokenizer:Advance(State, -1)
-      elseif Operator == "/*" then
-        Tokenizer:Advance(State, 1)
-
-        local Start = Tokenizer.Index - 1
-
-        while #Tokenizer.Character > 0 do
-          local FirstStep = false
-
-          if Tokenizer.Character == "*" then
-            FirstStep = true
-          end
-
-          Tokenizer:Advance(State, 1)
-
-          if FirstStep and Tokenizer.Character == "/" then
-            break
-          end
-        end
-
-        local End = Tokenizer.Index - 3
-        Operator = State.File.Content:sub(Start, End)
-        Kind = "Comment"
-      end
-
-      if Kind ~= "Comment" then
-        Tokenizer:NewToken(State, Kind, Operator)
-      end
-
+      Tokenizer:NewToken(State, Kind, Operator)
       Tokenizer:Advance(State, 1)
     elseif StringHasLetter(BaseQuotes, Tokenizer.Character) then
       local Quote = Tokenizer:Advance(State, 1)
