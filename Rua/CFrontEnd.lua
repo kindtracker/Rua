@@ -121,7 +121,7 @@ local SystemHeaders = {
 local BaseIdent = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"
 local BasePunct = "(){}[]?;,:."
 local BaseDigits = "0123456789"
-local BaseOperators = "=<>!&|+-*/^%"
+local BaseOperators = "=<>!&|+-~*/^%"
 local BaseQuotes = "\"'"
 local Whitespace = "\n\t\r "
 
@@ -436,10 +436,25 @@ function Tokenizer:Advance(State, Step)
     Tokenizer.Index = Tokenizer.Index + Direction
 
     if Tokenizer.Character == "\n" then
-      Tokenizer.Row = Tokenizer.Row + 1
+      Tokenizer.Row = Tokenizer.Row + Direction
       Tokenizer.Column = 1
+
+      if Direction < 0 then
+        local Position = Tokenizer.Index - 2
+
+        while Position > 0 do
+          local Character = State.File.Content:sub(Position, Position)
+
+          if Character == "\n" then
+            break
+          end
+
+          Tokenizer.Column = Tokenizer.Column + 1
+          Position = Position - 1
+        end
+      end
     else
-      Tokenizer.Column = Tokenizer.Column + 1
+      Tokenizer.Column = Tokenizer.Column + Direction
     end
   end
 
@@ -605,42 +620,65 @@ function Tokenizer:Tokenize(State)
       Tokenizer:Advance(State, 2)
     elseif StringHasLetter(BaseDigits, Tokenizer.Character) then
       local Start = Tokenizer.Index - 1
-      local HasDot = false
-      local FirstDigit = Tokenizer.Character
       local Base = 10
+      local HasDot = false
+      local HasExponent = false
 
-      -- TODO: Fix hex
-
-      while StringHasLetter(BaseDigits, Tokenizer.Character) do
+      if Tokenizer.Character == "0" then
         Tokenizer:Advance(State, 1)
 
-        if FirstDigit == "0" then
-          if Tokenizer.Character:lower() == "x" then
-            Base = 16
-            Start = Tokenizer.Index + 1
-          elseif Tokenizer.Character:lower() == "o" then
-            Base = 8
-            Start = Tokenizer.Index + 1
-          end
-        elseif FirstDigit == "o" then
-          Base = 8
-          Start = Tokenizer.Index + 1
-        elseif Tokenizer.Character == "." then
-          if not HasDot then
-            HasDot = true
-            Tokenizer:Advance(State, 1)
-          else
-            local End = Tokenizer.Index
-            local NumberString = State.File.Content:sub(Start, End)
+        if Tokenizer.Character:lower() == "x" then
+          Base = 16
+          Tokenizer:Advance(State, 1)
+        elseif Tokenizer.Character:lower() == "b" then
+          Base = 2
+          Tokenizer:Advance(State, 1)
+        end
+      end
 
-            Logger:Error(State, "SyntaxError", "Invalid number literal: %s", NumberString)
-          end
+      local Digits = 0
+
+      if Base == 10 and State.File.Content:sub(Start, Start) == "0" then
+        Digits = 1
+      end
+
+      while #Tokenizer.Character > 0 do
+        local Valid = StringHasLetter(BaseDigits, Tokenizer.Character)
+
+        if Base == 16 then
+          Valid = Valid or StringHasLetter("abcdefABCDEF", Tokenizer.Character)
+        elseif Base == 2 then
+          Valid = Tokenizer.Character == "0" or Tokenizer.Character == "1"
         end
 
-        FirstDigit = false
+        if Valid then
+          Digits = Digits + 1
+        elseif Base == 10 and Tokenizer.Character == "." and not HasDot and not HasExponent then
+          HasDot = true
+        elseif Base == 10 and StringHasLetter("eE", Tokenizer.Character) and not HasExponent then
+          HasExponent = true
+          Tokenizer:Advance(State, 1)
+
+          if StringHasLetter("+-", Tokenizer.Character) then
+            Tokenizer:Advance(State, 1)
+          end
+
+          if not StringHasLetter(BaseDigits, Tokenizer.Character) then
+            Logger:Error(State, "SyntaxError", "Invalid number exponent")
+          end
+        else
+          break
+        end
+
+        Tokenizer:Advance(State, 1)
+      end
+
+      if Digits == 0 then
+        Logger:Error(State, "SyntaxError", "Invalid number literal")
       end
 
       Tokenizer:Advance(State, -1)
+
       local End = Tokenizer.Index - 1
       local NumberString = State.File.Content:sub(Start, End)
       local Number = tonumber(NumberString)
@@ -878,7 +916,7 @@ function Parser:ParseExpression(State, MinPrecedence, IsName)
           Member = Parser:Expect(State, "Ident", nil, 1).Value,
           Arrow = Token.Value == "->",
         }
-      elseif Token.Value == "," then
+      elseif Token.Value == "," and debug.getinfo(2).name ~= "ParseEnumDeclaration" then
         Parser:Advance(State, 1)
 
         local RightExpression = Parser:ParseExpression(State)
@@ -947,14 +985,14 @@ function Parser:ParseType(State)
     or (Parser:CheckToken(State, "Ident") and State.Typedefs[Parser.Token.Value])
     or Parser:CheckToken(State, "Operator", "*")
   do
-    local Value = Parser.Token.Value
-    local Category = Types[Value]
+    local TypeName = Parser.Token
+    local Category = Types[TypeName]
 
     if State.Typedefs[Value] then
       BaseType = {
         Kind = "Typedef",
-        Name = Value,
-        Type = State.Typedefs[Value],
+        Name = TypeName,
+        Type = State.Typedefs[TypeName.Value],
       }
 
       Parser:Advance(State, 1)
@@ -1299,13 +1337,13 @@ function Parser:ParseStructDeclaration(State, Statement, IsTypedef)
   Parser:Expect(State, "Punct", "}", 1)
 
   if IsTypedef then
-    Statement.Alias = Parser:Expect(State, "Ident", nil, 1).Value
+    Statement.Alias = Parser:Expect(State, "Ident", nil, 1)
   end
 
   Parser:Expect(State, "Punct", ";", 1)
 end
 
-function Parser:ParseEnumDeclaration(State, Statement)
+function Parser:ParseEnumDeclaration(State, Statement, IsTypedef)
   Parser:Expect(State, "Keyword", "enum", 1)
 
   Statement.Kind = "EnumDeclaration"
@@ -1332,6 +1370,10 @@ function Parser:ParseEnumDeclaration(State, Statement)
       Parser:Advance(State, 1)
 
       Field.Value = Parser:ParseExpression(State)
+
+      if Parser:CheckToken(State, "Punct", ",") then
+        Parser:Advance(State, 1)
+      end
     else
       if Parser:CheckToken(State, "Punct", "}") then
         break
@@ -1344,13 +1386,13 @@ function Parser:ParseEnumDeclaration(State, Statement)
   Parser:Expect(State, "Punct", "}", 1)
 
   if IsTypedef then
-    Statement.Alias = Parser:Expect(State, "Ident", nil, 1).Value
+    Statement.Alias = Parser:Expect(State, "Ident", nil, 1)
   end
 
   Parser:Expect(State, "Punct", ";", 1)
 end
 
-function Parser:ParseUnionDeclaration(State, Statement)
+function Parser:ParseUnionDeclaration(State, Statement, IsTypedef)
   Parser:Expect(State, "Keyword", "union", 1)
 
   Statement.Kind = "UnionDeclaration"
@@ -1375,7 +1417,7 @@ function Parser:ParseUnionDeclaration(State, Statement)
   Parser:Expect(State, "Punct", "}", 1)
 
   if IsTypedef then
-    Statement.Alias = Parser:Expect(State, "Ident", nil, 1).Value
+    Statement.Alias = Parser:Expect(State, "Ident", nil, 1)
   end
 
   Parser:Expect(State, "Punct", ";", 1)
@@ -1464,7 +1506,7 @@ function Parser:ParseTypedef(State, Statement)
     State.Typedefs[Statement.Name] = Statement.Type
   else
     Statement.Type = Parser:ParseType(State)
-    Statement.Name = Parser:Expect(State, "Ident", nil, 1).Value
+    Statement.Name = Parser:Expect(State, "Ident", nil, 1)
     State.Typedefs[Statement.Name] = Statement.Type
 
     Parser:Expect(State, "Punct", ";", 1)
@@ -1566,6 +1608,8 @@ function Parser:ParseStatement(State)
   elseif Parser:CheckToken(State, "Comment") then
     Parser:Advance(State, 1)
   else
+    print(Parser.Token.Value)
+
     Logger:Error(State, "SyntaxError", "Expected statement")
   end
 
