@@ -342,17 +342,7 @@ function Preprocessor:Preprocess(State)
   Preprocessor:Advance(State, 0)
 
   while #Preprocessor.Character > 0 do
-    if StringHasLetter(Whitespace, Preprocessor.Character) then
-      NewFile = NewFile .. Preprocessor.Character
-
-      if Preprocessor.Character == "\n" then
-        NewLine = true
-      end
-
-      Preprocessor:Advance(State, 1)
-
-      goto continue
-    elseif NewLine then
+    if NewLine then
       if Preprocessor.Character == "#" then
         local Start = Preprocessor.Index
 
@@ -397,15 +387,23 @@ function Preprocessor:Preprocess(State)
           Preprocessor:Advance(State, 1)
 
           if FirstStep and Preprocessor.Character == "/" then
+            Preprocessor:Advance(State, 1)
+
             break
           end
         end
       else
-        Preprocessor:Advance(State, -1)
+        NewFile = NewFile .. "/"
+        NewLine = false
       end
     else
+      if Preprocessor.Character == "\n" then
+        NewLine = true
+      else
+        NewLine = false
+      end
+
       NewFile = NewFile .. Preprocessor.Character
-      NewLine = false
 
       Preprocessor:Advance(State, 1)
     end
@@ -465,7 +463,12 @@ end
 function Tokenizer:Tokenize(State)
   Preprocessor:Preprocess(State)
 
-  --  io.open("Dev/test.c", "w"):write(State.File.Content)
+  if Rua._DevMode then
+    local FilePtr = io.open("Dev/Preprocessed.c", "w")
+
+    FilePtr:write(State.File.Content)
+    FilePtr:close()
+  end
 
   Tokenizer:Advance(State, 0)
 
