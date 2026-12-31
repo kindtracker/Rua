@@ -63,7 +63,7 @@ local Logger = _G.Logger
     Function arguments: Implemented
     Function body: Implemented
     Return: Implemented
-    Expression: Partially implemented
+    Expression: Implemented
     Primary expression: Implemented
     Unary operators: Implemented
     Binary operators: Implemented
@@ -107,7 +107,42 @@ local Logger = _G.Logger
   AST Desugar:
 
   IR Generator:
+    Function calls: Implemented
+    Function references: Not implemented
+    String constants: Implemented
+    Constant deduplication: Implemented
+    Virtual register allocation: Implemented
+    Variable lookup: Implemented
+    Variable declaration: Implemented
+    Variable initialization: Not implemented
+    Variable assignment: Not implemented
+    Number literals: Not implemented
+    Binary expressions: Not implemented
+    Unary expressions: Not implemented
+    Assignment operators: Not implemented
+    Array indexing: Not implemented
+    Structure member access (.): Not implemented
+    Pointer member access (->): Not implemented
+    Pointer operations: Not implemented
+    Array initialization: Not implemented
+    Struct initialization: Not implemented
+    Function declaration: Not implemented
+    Function parameters: Not implemented
+    Return: Not implemented
+    If: Not implemented
+    Switch: Not implemented
+    While: Not implemented
+    Do-while: Not implemented
+    For: Not implemented
+    Break: Not implemented
+    Continue: Not implemented
+    Goto: Not implemented
+    Labels: Not implemented
+
   Text IR Generator:
+    IR instructions: Not implemented
+    Constants: Not implemented
+    Symbols: Not implemented
 ]]
 
 -- Constants:
@@ -1689,6 +1724,8 @@ function IrGenerator:Generate(State, Ast)
       Value = Ast.Name,
     })
 
+    local ReturnRegister = IrGenerator:NewVirtualRegister(State)
+
     local ArgumentRegisters = {}
 
     for _, Argument in ipairs(Ast.Arguments) do
@@ -1708,6 +1745,7 @@ function IrGenerator:Generate(State, Ast)
     IrGenerator.Ir = {
       "call",
       FunctionPointer,
+      ReturnRegister,
       unpack(ArgumentRegisters),
     }
 
