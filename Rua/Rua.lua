@@ -122,20 +122,20 @@ end
 
 function Rua:GenerateIr(State)
   local IrGenerator = State.Backend.IrGenerator
-  local GenerateLuaIr
+  local GenerateTextIr
 
   if Rua._DevMode then
-    GenerateLuaIr = Rua.GenerateLuaIr
+    GenerateTextIr = Rua.GenerateTextIr
   end
 
   IrGenerator:Reset(State)
-  IrGenerator:GenerateIr(State, GenerateLuaIr)
+  IrGenerator:GenerateIr(State, GenerateTextIr)
 end
 
-function Rua:GenerateLuaIr(State)
-  local LuaIrGenerator = State.Backend.LuaIrGenerator
+function Rua:GenerateTextIr(State)
+  local TextIrGenerator = State.Backend.TextIrGenerator
 
-  LuaIrGenerator:Generate(State, GenerateLuaIr)
+  TextIrGenerator:Generate(State)
 end
 
 function Rua:GenerateBytecode(State)
@@ -192,7 +192,7 @@ function Rua:Compile(State)
     Logger:PrintTable(State.Ast)
   end
 
-  --[[ Rua:Desugar(State)
+  Rua:Desugar(State)
   if Rua._DevMode then
     Logger:PrintTable(State.Ast)
   end
@@ -200,28 +200,20 @@ function Rua:Compile(State)
   Rua:GenerateIr(State)
 
   if Rua._DevMode then
-    local IrFile = io.open("Dev/Ir.lua", "w")
-    IrFile:write(State.LuaIr)
-    IrFile:close()
-  end
-  Rua:GenerateIr(State)
+    Logger:PrintTable(State.Program.Ir)
 
-  if Rua._DevMode then
-    local IrFile
+    local IrFile = io.open("Dev/Ir.txt", "w")
 
-    if Language == "lua" then
-      IrFile = io.open("Dev/Ir.lua", "w")
-    elseif Language == "c" then
-      IrFile = io.open("Dev/Ir.txt", "w")
-    end
-
-    IrFile:write(State.LuaIr)
+    IrFile:write(State.TextIr)
     IrFile:close()
   end
 
+  --[[
   Rua:BuildFile(State)
+
   if Rua._DevMode then
     local FilePtr = io.open("Dev/Bytecode", "wb")
+
     FilePtr:write(State.Program.Bytecode)
     FilePtr:close()
   end

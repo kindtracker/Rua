@@ -21,7 +21,7 @@
 local FFI = require("ffi")
 
 local IrGenerator = {}
-local LuaIrGenerator = {}
+local TextIrGenerator = {}
 local BytecodeGenerator = {}
 local Logger = _G.Logger
 
@@ -279,8 +279,6 @@ function IrGenerator:Reset(State)
 
   IrGenerator.Symbols[IrGenerator.FunctionNamespace] = 1
   IrGenerator.Symbols[IrGenerator.VariableNamespace] = 1
-
-  State.Ir = {}
 end
 
 function IrGenerator:NewIr(State)
@@ -869,7 +867,7 @@ function IrGenerator:ResolveLabels(State)
   end
 end
 
-function IrGenerator:GenerateIr(State, GenerateLuaIr)
+function IrGenerator:GenerateIr(State, GenerateTextIr)
   local FileConstant = IrGenerator:AddConstant(State.File.Name)
   IrGenerator.Ir = {
     [1] = "File",
@@ -903,14 +901,14 @@ function IrGenerator:GenerateIr(State, GenerateLuaIr)
     Constants = IrGenerator.Constants,
   }
 
-  if GenerateLuaIr then
-    GenerateLuaIr(Rua, State)
+  if GenerateTextIr then
+    GenerateTextIr(Rua, State)
   end
 
   IrGenerator:ResolveLabels(State)
 end
 
-function LuaIrGenerator:GenerateArguments(Symbols, Ir)
+function TextIrGenerator:GenerateArguments(Symbols, Ir)
   local Arguments = {}
 
   local Opcode = Ir[1]
@@ -959,7 +957,7 @@ function LuaIrGenerator:GenerateArguments(Symbols, Ir)
   return table.concat(Arguments, ", ")
 end
 
-function LuaIrGenerator:GenerateFunction(Symbols, Label)
+function TextIrGenerator:GenerateFunction(Symbols, Label)
   local FunctionName = Symbols[IrGenerator.FunctionNamespace][Label]
   if FunctionName == nil then
     FunctionName = "__anonymous_block_" .. Label
@@ -968,14 +966,14 @@ function LuaIrGenerator:GenerateFunction(Symbols, Label)
   return string.format("function %s()", FunctionName)
 end
 
-function LuaIrGenerator:GenerateCommand(Symbols, Ir, Indent)
+function TextIrGenerator:GenerateCommand(Symbols, Ir, Indent)
   local IndentString = ("  "):rep(Indent)
-  local Arguments = LuaIrGenerator:GenerateArguments(Symbols, Ir)
+  local Arguments = TextIrGenerator:GenerateArguments(Symbols, Ir)
 
   return string.format("%s%s %s", IndentString, Ir[1]:lower(), Arguments)
 end
 
-function LuaIrGenerator:Generate(State)
+function TextIrGenerator:Generate(State)
   local Output = {}
   local Symbols = {}
   local LastLabel = 0
@@ -1009,7 +1007,7 @@ function LuaIrGenerator:Generate(State)
         end
 
         if Label ~= 0 then
-          Output[#Output + 1] = LuaIrGenerator:GenerateFunction(Symbols, Label)
+          Output[#Output + 1] = TextIrGenerator:GenerateFunction(Symbols, Label)
         end
 
         LastLabel = Label
@@ -1020,7 +1018,7 @@ function LuaIrGenerator:Generate(State)
         Indent = 1
       end
 
-      Output[#Output + 1] = LuaIrGenerator:GenerateCommand(Symbols, Ir, Indent)
+      Output[#Output + 1] = TextIrGenerator:GenerateCommand(Symbols, Ir, Indent)
     end
   end
 
@@ -1028,7 +1026,7 @@ function LuaIrGenerator:Generate(State)
     Output[#Output + 1] = "end"
   end
 
-  State.LuaIr = table.concat(Output, "\n")
+  State.TextIr = table.concat(Output, "\n")
 end
 
 function BytecodeGenerator:Reset(State)
@@ -1168,4 +1166,4 @@ function BytecodeGenerator:BuildFile(State)
   BytecodeGenerator:GenerateBytecode(State)
 end
 
-return { IrGenerator = IrGenerator, LuaIrGenerator = LuaIrGenerator, BytecodeGenerator = BytecodeGenerator }
+return { IrGenerator = IrGenerator, TextIrGenerator = LuaIrGenerator, CodeGenerator = BytecodeGenerator }

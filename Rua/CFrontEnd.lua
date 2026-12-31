@@ -18,15 +18,13 @@
   along with this program.  If not, see <http://www.gnu.org/licenses/>.
 ]]
 
-local IrGenerators = require("Rua.CIrGenerator")
-local IrGenerator = IrGenerators.IrGenerator
-local TxtIrGenerator = IrGenerators.LuaIrGenerator
-local BytecodeGenerator = IrGenerators.BytecodeGenerator
-
 local Preprocessor = {}
 local Tokenizer = {}
 local Parser = {}
 local AstDesugar = {}
+local IrGenerator = {}
+local TextIrGenerator = {}
+local CodeGenerator = {}
 local Logger = _G.Logger
 
 --[[
@@ -1628,11 +1626,61 @@ function Parser:Parse(State)
   end
 end
 
+function AstDesugar:DesugarAst(State, Ast)
+  return Ast --
+end
+
+function IrGenerator:Reset(State)
+  IrGenerator.Ir = {}
+  IrGenerator.Program = {}
+  IrGenerator.Symbols = {}
+  IrGenerator.Label = 0
+  IrGenerator.NextLabelId = 1
+end
+
+function IrGenerator:NewIr(State)
+  IrGenerator.Ir[0] = IrGenerator.Label
+
+  table.insert(IrGenerator.Program, IrGenerator.Ir)
+
+  IrGenerator.Ir = {}
+end
+
+function IrGenerator:Generate(State, Ast)
+  if Ast.Kind == "FunctionCall" then
+    IrGenerator.Ir = {
+      [1] = "Meow",
+    }
+
+    IrGenerator:NewIr(State)
+  end
+end
+
+function IrGenerator:GenerateIr(State, TextIrGenerate)
+  for _, Ast in ipairs(State.Ast) do
+    IrGenerator:Generate(State, Ast)
+  end
+
+  State.Program = {
+    Ir = IrGenerator.Program,
+    Constants = IrGenerator.Constants,
+    Symbols = IrGenerator.Symbols,
+  }
+
+  if TextIrGenerate then
+    TextIrGenerate({}, State)
+  end
+end
+
+function TextIrGenerator:Generate(State)
+  State.TextIr = ""
+end
+
 return {
   Tokenizer = Tokenizer,
   Parser = Parser,
   AstDesugar = AstDesugar,
   IrGenerator = IrGenerator,
-  LuaIrGenerator = TxtIrGenerator,
-  BytecodeGenerator = BytecodeGenerator,
+  TextIrGenerator = TextIrGenerator,
+  CodeGenerator = CodeGenerator,
 }
