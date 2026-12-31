@@ -329,6 +329,8 @@ function Preprocessor:Advance(State, Step)
     end
   end
 
+  Preprocessor.Character = State.File.Content:sub(Preprocessor.Index, Preprocessor.Index)
+
   State.File.Row = Preprocessor.Row
   State.File.Column = Preprocessor.Column
 
@@ -370,8 +372,6 @@ function Preprocessor:Preprocess(State)
         while #Preprocessor.Character > 0 and Preprocessor.Character ~= "\n" do
           Preprocessor:Advance(State, 1)
         end
-
-        Preprocessor:Advance(State, -1)
       elseif Preprocessor.Character == "*" then
         Preprocessor:Advance(State, 1)
 
@@ -1085,7 +1085,7 @@ function Parser:ParseNameWithType(State)
     local Size = "NotDefined"
 
     if not Parser:CheckToken(State, "Punct", "]") then
-      Size = Parser:Expect(State, "Number", nil, 1).Value
+      Size = Parser:ParseExpression(State)
     end
 
     Parser:Expect(State, "Punct", "]", 1)
@@ -1605,11 +1605,7 @@ function Parser:ParseStatement(State)
     end
   elseif Parser:CheckToken(State, "Punct", ";") then
     Parser:Advance(State, 1)
-  elseif Parser:CheckToken(State, "Comment") then
-    Parser:Advance(State, 1)
   else
-    print(Parser.Token.Value)
-
     Logger:Error(State, "SyntaxError", "Expected statement")
   end
 
