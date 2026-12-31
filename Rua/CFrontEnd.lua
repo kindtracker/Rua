@@ -914,7 +914,15 @@ function Parser:ParseExpression(State, MinPrecedence, IsName)
           Member = Parser:Expect(State, "Ident", nil, 1).Value,
           Arrow = Token.Value == "->",
         }
-      elseif Token.Value == "," and debug.getinfo(2).name ~= "ParseEnumDeclaration" then
+      elseif
+        Token.Value == ","
+        and (
+          not TableHasString(
+            { "ParseEnumDeclaration", "ParseArgumentList", "ParseParameterList" },
+            debug.getinfo(2).name
+          )
+        )
+      then
         Parser:Advance(State, 1)
 
         local RightExpression = Parser:ParseExpression(State)
@@ -1637,6 +1645,7 @@ function IrGenerator:Reset(State)
   IrGenerator.Symbols = {}
   IrGenerator.Label = 1
   IrGenerator.NextLabelId = 2
+  IrGenerator.NextVirtualRegister = 2
 end
 
 function IrGenerator:NewIr(State)
@@ -1650,7 +1659,7 @@ end
 function IrGenerator:NewConstant(State, Constant)
   for Id, Value in ipairs(IrGenerator.Constants) do
     if Value == Constant then
-      return Id
+      return "Constant" .. tostring(Id)
     end
   end
 
@@ -1659,26 +1668,41 @@ function IrGenerator:NewConstant(State, Constant)
   return "Constant" .. tostring(#IrGenerator.Constants)
 end
 
+function IrGenerator:NewVirtualRegister(State)
+  local Register = IrGenerator.NextVirtualRegister - 1
+
+  IrGenerator.NextVirtualRegister = Register + 2
+
+  return "r" .. Register
+end
+
 function IrGenerator:Generate(State, Ast)
   if Ast.Kind == "FunctionCall" then
     local FunctionPointer = IrGenerator:Generate(State, Ast.Name)
+    local ArgumentRegisters = {}
 
-    for Index, Argument in ipairs(Ast.Arguments) do
+    for _, Argument in ipairs(Ast.Arguments) do
+      local Register = IrGenerator:NewVirtualRegister(State)
       local Value = IrGenerator:Generate(State, Argument)
 
       IrGenerator.Ir = {
         "mov",
-        "r" .. Index,
+        Register,
         Value,
       }
-
       IrGenerator:NewIr(State)
+
+      table.insert(ArgumentRegisters, Register)
     end
 
     IrGenerator.Ir = {
-      "bl",
+      "call",
       FunctionPointer,
     }
+
+    for _, Register in ipairs(ArgumentRegisters) do
+      table.insert(IrGenerator.Ir, Register)
+    end
 
     IrGenerator:NewIr(State)
   elseif Ast.Kind == "Ident" then
