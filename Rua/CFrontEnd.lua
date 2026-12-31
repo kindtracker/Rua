@@ -1907,30 +1907,30 @@ function IrGenerator:Generate(State, Ast)
     return Register
   elseif Ast.Kind == "VariableAssign" then
     local Value = IrGenerator:Generate(State, Ast.Value)
+
+    if Ast.Name.Kind == "IndexExpression" then
+      local Address = IrGenerator:Generate(State, Ast.Name)
+
+      IrGenerator.Ir = {
+        "str",
+        Address,
+        Value,
+      }
+
+      IrGenerator:NewIr(State)
+
+      return Address
+    end
+
     local Variable = IrGenerator:FindVariable(State, Ast.Name)
     local VariableRegister = Variable.Register
 
-    local Instructions = {
-      ["="] = "mov",
-      ["+="] = "add",
-      ["-="] = "sub",
-      ["*="] = "mul",
-      ["/="] = "div",
-      ["%="] = "mod",
-      ["&="] = "band",
-      ["|="] = "bor",
-      ["^="] = "bxor",
-      ["<<="] = "shl",
-      [">>="] = "shr",
-    }
-
-    local Instruction = Instructions[Ast.Operator]
-
     IrGenerator.Ir = {
-      Instruction,
+      "mov",
       VariableRegister,
       Value,
     }
+
     IrGenerator:NewIr(State)
 
     return VariableRegister
@@ -2037,30 +2037,30 @@ function IrGenerator:Generate(State, Ast)
     local PointerRegister = IrGenerator:NewVirtualRegister(State)
 
     IrGenerator.Ir = {
-      [1] = "mov",
-      [2] = OffsetRegister,
-      [3] = IndexRegister,
+      "mov",
+      OffsetRegister,
+      IndexRegister,
     }
     IrGenerator:NewIr(State)
 
     IrGenerator.Ir = {
-      [1] = "mul",
-      [2] = OffsetRegister,
-      [3] = "#" .. Width,
+      "mul",
+      OffsetRegister,
+      "#" .. Width,
     }
     IrGenerator:NewIr(State)
 
     IrGenerator.Ir = {
-      [1] = "mov",
-      [2] = PointerRegister,
-      [3] = Object.Register,
+      "mov",
+      PointerRegister,
+      Object.Register,
     }
     IrGenerator:NewIr(State)
 
     IrGenerator.Ir = {
-      [1] = "add",
-      [2] = PointerRegister,
-      [3] = OffsetRegister,
+      "add",
+      PointerRegister,
+      OffsetRegister,
     }
     IrGenerator:NewIr(State)
 
