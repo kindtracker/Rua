@@ -117,10 +117,11 @@ local Logger = _G.Logger
     Variable initialization: Implemented
     Variable assignment: Implemented
     Number literals: Implemented
+    Character literals: Implemented
     Binary expressions: Implemented
     Unary expressions: Implemented
     Assignment operators: Implemented
-    Array indexing: Not implemented
+    Array indexing: Implemented
     Structure member access (.): Not implemented
     Pointer member access (->): Not implemented
     Pointer operations: Not implemented
@@ -151,6 +152,20 @@ local Logger = _G.Logger
 
 local SystemHeaders = {
   "/usr/include/",
+}
+
+-- Based on linux-arm32 abi
+local PointerWidth = 4
+local BaseTypeWidths = {
+  char = 1,
+  short = 2,
+  int = 4,
+  long = 8,
+  longlong = 8,
+  float = 4,
+  double = 8,
+  longdouble = 16,
+  void = 0,
 }
 
 local BaseIdent = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"
@@ -1029,7 +1044,8 @@ function Parser:ParseType(State)
     or Parser:CheckToken(State, "Operator", "*")
   do
     local TypeName = Parser.Token
-    local Category = Types[TypeName]
+    local Value = TypeName.Value
+    local Category = Types[Value]
 
     if State.Typedefs[Value] then
       BaseType = {
@@ -1714,9 +1730,121 @@ function IrGenerator:NewVirtualRegister(State)
 end
 
 function IrGenerator:FindVariable(State, Ast)
-  local Variable = IrGenerator.Symbols[Ast.Name]
+  if Ast.Kind == "IndexExpression" then
+    local Variable = IrGenerator:Generate(State, Ast)
+
+    return {
+      Type = "Expression",
+      Register = Variable,
+    }
+  end
+
+  local Name = Ast.Name or Ast
+  local Variable = IrGenerator.Symbols[Name]
 
   return Variable
+end
+
+function IrGenerator:GetAlignment(State, Type)
+  if Type.PointerLevel > 0 then
+    return PointerAlignment
+  end
+
+  if Type.Kind == "StructDeclaration" or Type.Kind == "UnionDeclaration" then
+    local Alignment = 1
+
+    for _, Field in ipairs(Type.Fields) do
+      Alignment = math.max(Alignment, IrGenerator:GetAlignment(State, Field.Type))
+    end
+
+    return Alignment
+  end
+
+  local Info = BaseTypeWidths[Type.BaseType]
+  return Info.Alignment
+end
+
+function IrGenerator:GetWidth(State, Type)
+  if Type.PointerLevel > 0 then
+    return PointerWidth
+  end
+
+  if Type.Kind == "StructDeclaration" then
+    local Width = 0
+    local MaxAlignment = 1
+
+    for _, Field in ipairs(Type.Fields) do
+      local FieldWidth = IrGenerator:GetWidth(State, Field.Type)
+      local Alignment = IrGenerator:GetAlignment(State, Field.Type)
+
+      Width = math.ceil(Width / Alignment) * Alignment
+      Width = Width + FieldWidth
+      MaxAlignment = math.max(MaxAlignment, Alignment)
+    end
+
+    return math.ceil(Width / MaxAlignment) * MaxAlignment
+  end
+
+  if Type.Kind == "UnionDeclaration" then
+    local Width = 0
+    local MaxAlignment = 1
+
+    for _, Field in ipairs(Type.Fields) do
+      local FieldWidth = IrGenerator:GetWidth(State, Field.Type)
+      local Alignment = IrGenerator:GetAlignment(State, Field.Type)
+
+      Width = math.max(Width, FieldWidth)
+      MaxAlignment = math.max(MaxAlignment, Alignment)
+    end
+
+    return math.ceil(Width / MaxAlignment) * MaxAlignment
+  end
+
+  if Type.Kind == "EnumDeclaration" then
+    return BaseTypeWidths.int
+  end
+
+  local BaseType = Type.BaseType
+  local Specifiers = Type.Specifiers or {}
+
+  if BaseType == "int" then
+    local LongCount = 0
+
+    for _, Specifier in ipairs(Specifiers) do
+      if Specifier == "long" then
+        LongCount = LongCount + 1
+      elseif Specifier == "short" then
+        return BaseTypeWidths.short
+      end
+    end
+
+    if LongCount >= 1 then
+      return LongCount >= 2 and BaseTypeWidths.longlong or BaseTypeWidths.long
+    end
+  elseif BaseType == "double" then
+    for _, Specifier in ipairs(Specifiers) do
+      if Specifier == "long" then
+        return BaseTypeWidths.longdouble
+      end
+    end
+  end
+
+  return BaseTypeWidths[BaseType] or 0
+end
+
+function IrGenerator:GetElementWidth(State, Type)
+  if Type.PointerLevel > 0 then
+    local ElementType = {
+      BaseType = Type.BaseType,
+      Specifiers = Type.Specifiers,
+      PointerLevel = Type.PointerLevel - 1,
+      ArrayDimensions = {},
+    }
+
+    return IrGenerator:GetWidth(State, ElementType)
+  end
+
+  return IrGenerator:GetWidth(State, Type)
 end
 
 function IrGenerator:Generate(State, Ast)
@@ -1759,7 +1887,10 @@ function IrGenerator:Generate(State, Ast)
       Logger:Error(State, "SyntaxError", "Redeclaration of variable '%s'", Ast.Name)
     end
 
-    IrGenerator.Symbols[Ast.Name] = Register
+    IrGenerator.Symbols[Ast.Name] = {
+      Type = Ast.Type,
+      Register = Register,
+    }
 
     if Ast.Value then
       local Value = IrGenerator:Generate(State, Ast.Value)
@@ -1775,8 +1906,9 @@ function IrGenerator:Generate(State, Ast)
 
     return Register
   elseif Ast.Kind == "VariableAssign" then
-    local VariableRegister = IrGenerator:FindVariable(State, Ast.Name)
     local Value = IrGenerator:Generate(State, Ast.Value)
+    local Variable = IrGenerator:FindVariable(State, Ast.Name)
+    local VariableRegister = Variable.Register
 
     local Instructions = {
       ["="] = "mov",
@@ -1805,7 +1937,10 @@ function IrGenerator:Generate(State, Ast)
   elseif Ast.Kind == "Function" then
     return Ast.Value.Name
   elseif Ast.Kind == "Ident" then
-    return IrGenerator:FindVariable(State, Ast)
+    local Variable = IrGenerator:FindVariable(State, Ast)
+    local VariableRegister = Variable.Register
+
+    return VariableRegister
   elseif Ast.Kind == "StringLiteral" then
     local ConstantId = IrGenerator:NewConstant(State, Ast.Value)
 
@@ -1890,6 +2025,46 @@ function IrGenerator:Generate(State, Ast)
     Logger:Error(State, "InternalError", "Unsupported unary operator: %s", Ast.Operator)
   elseif Ast.Kind == "NumberLiteral" then
     return "#" .. tostring(Ast.Value)
+  elseif Ast.Kind == "CharacterLiteral" then
+    local Character = string.byte(Ast.Value)
+
+    return "#" .. tostring(Character)
+  elseif Ast.Kind == "IndexExpression" then
+    local Object = IrGenerator:FindVariable(State, Ast.Object)
+    local Width = IrGenerator:GetElementWidth(State, Object.Type)
+    local IndexRegister = IrGenerator:Generate(State, Ast.Index)
+    local OffsetRegister = IrGenerator:NewVirtualRegister(State)
+    local PointerRegister = IrGenerator:NewVirtualRegister(State)
+
+    IrGenerator.Ir = {
+      [1] = "mov",
+      [2] = OffsetRegister,
+      [3] = IndexRegister,
+    }
+    IrGenerator:NewIr(State)
+
+    IrGenerator.Ir = {
+      [1] = "mul",
+      [2] = OffsetRegister,
+      [3] = "#" .. Width,
+    }
+    IrGenerator:NewIr(State)
+
+    IrGenerator.Ir = {
+      [1] = "mov",
+      [2] = PointerRegister,
+      [3] = Object.Register,
+    }
+    IrGenerator:NewIr(State)
+
+    IrGenerator.Ir = {
+      [1] = "add",
+      [2] = PointerRegister,
+      [3] = OffsetRegister,
+    }
+    IrGenerator:NewIr(State)
+
+    return PointerRegister
   else
     Logger:Error(State, "InternalError", "Couldn't find a handler for %s", Ast.Kind or "unknown")
   end
