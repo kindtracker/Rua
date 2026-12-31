@@ -889,7 +889,7 @@ function Parser:ParseExpression(State, MinPrecedence, IsName)
 
         Left = {
           Kind = "FunctionCall",
-          Name = Left.Name,
+          Name = Left,
           Arguments = Arguments,
         }
       elseif Token.Value == "[" then
@@ -1633,9 +1633,10 @@ end
 function IrGenerator:Reset(State)
   IrGenerator.Ir = {}
   IrGenerator.Program = {}
+  IrGenerator.Constants = {}
   IrGenerator.Symbols = {}
-  IrGenerator.Label = 0
-  IrGenerator.NextLabelId = 1
+  IrGenerator.Label = 1
+  IrGenerator.NextLabelId = 2
 end
 
 function IrGenerator:NewIr(State)
@@ -1646,13 +1647,48 @@ function IrGenerator:NewIr(State)
   IrGenerator.Ir = {}
 end
 
+function IrGenerator:NewConstant(State, Constant)
+  for Id, Value in ipairs(IrGenerator.Constants) do
+    if Value == Constant then
+      return Id
+    end
+  end
+
+  table.insert(IrGenerator.Constants, Constant)
+
+  return "Constant" .. tostring(#IrGenerator.Constants)
+end
+
 function IrGenerator:Generate(State, Ast)
   if Ast.Kind == "FunctionCall" then
+    local FunctionPointer = IrGenerator:Generate(State, Ast.Name)
+
+    for Index, Argument in ipairs(Ast.Arguments) do
+      local Value = IrGenerator:Generate(State, Argument)
+
+      IrGenerator.Ir = {
+        "mov",
+        "r" .. Index,
+        Value,
+      }
+
+      IrGenerator:NewIr(State)
+    end
+
     IrGenerator.Ir = {
-      [1] = "Meow",
+      "bl",
+      FunctionPointer,
     }
 
     IrGenerator:NewIr(State)
+  elseif Ast.Kind == "Ident" then
+    return Ast.Name
+  elseif Ast.Kind == "StringLiteral" then
+    local ConstantId = IrGenerator:NewConstant(State, Ast.Value)
+
+    return "=" .. ConstantId
+  else
+    Logger:Error(State, "InternalError", "Couldn't find a handler")
   end
 end
 
