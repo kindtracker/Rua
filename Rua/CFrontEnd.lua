@@ -1676,9 +1676,19 @@ function IrGenerator:NewVirtualRegister(State)
   return "r" .. Register
 end
 
+function IrGenerator:FindVariable(State, Ast)
+  local Variable = IrGenerator.Symbols[Ast.Name]
+
+  return Variable
+end
+
 function IrGenerator:Generate(State, Ast)
   if Ast.Kind == "FunctionCall" then
-    local FunctionPointer = IrGenerator:Generate(State, Ast.Name)
+    local FunctionPointer = IrGenerator:Generate(State, {
+      Kind = "Function",
+      Value = Ast.Name,
+    })
+
     local ArgumentRegisters = {}
 
     for _, Argument in ipairs(Ast.Arguments) do
@@ -1690,29 +1700,65 @@ function IrGenerator:Generate(State, Ast)
         Register,
         Value,
       }
-      IrGenerator:NewIr(State)
 
+      IrGenerator:NewIr(State)
       table.insert(ArgumentRegisters, Register)
     end
 
     IrGenerator.Ir = {
       "call",
       FunctionPointer,
+      unpack(ArgumentRegisters),
     }
 
-    for _, Register in ipairs(ArgumentRegisters) do
-      table.insert(IrGenerator.Ir, Register)
+    IrGenerator:NewIr(State)
+  elseif Ast.Kind == "VariableDeclaration" then
+    local Register = IrGenerator:NewVirtualRegister(State)
+
+    if IrGenerator.Symbols[Ast.Name] then
+      Logger:Error(State, "SyntaxError", "Redeclaration of variable '%s'", Ast.Name)
     end
 
+    IrGenerator.Symbols[Ast.Name] = Register
+
+    if Ast.Value then
+      local Value = IrGenerator:Generate(State, Ast.Value)
+
+      IrGenerator.Ir = {
+        "mov",
+        Register,
+        Value,
+      }
+
+      IrGenerator:NewIr(State)
+    end
+
+    return Register
+  elseif Ast.Kind == "VariableAssign" then
+    local Register = IrGenerator:FindVariable(State, Ast.Name)
+    local Value = IrGenerator:Generate(State, Ast.Value)
+
+    IrGenerator.Ir = {
+      "mov",
+      Register,
+      Value,
+    }
+
     IrGenerator:NewIr(State)
+
+    return Register
+  elseif Ast.Kind == "Function" then
+    return Ast.Value.Name
   elseif Ast.Kind == "Ident" then
-    return Ast.Name
+    return IrGenerator:FindVariable(State, Ast)
   elseif Ast.Kind == "StringLiteral" then
     local ConstantId = IrGenerator:NewConstant(State, Ast.Value)
 
     return "=" .. ConstantId
+  elseif Ast.Kind == "NumberLiteral" then
+    return "#" .. tostring(Ast.Value)
   else
-    Logger:Error(State, "InternalError", "Couldn't find a handler")
+    Logger:Error(State, "InternalError", "Couldn't find a handler for %s", Ast.Kind or "unknown")
   end
 end
 
