@@ -116,9 +116,9 @@ local Logger = _G.Logger
     Variable declaration: Implemented
     Variable initialization: Not implemented
     Variable assignment: Not implemented
-    Number literals: Not implemented
-    Binary expressions: Not implemented
-    Unary expressions: Not implemented
+    Number literals: Implemented
+    Binary expressions: Implemented
+    Unary expressions: Implemented
     Assignment operators: Not implemented
     Array indexing: Not implemented
     Structure member access (.): Not implemented
@@ -143,6 +143,8 @@ local Logger = _G.Logger
     IR instructions: Not implemented
     Constants: Not implemented
     Symbols: Not implemented
+
+  TODO: Make & and * not unary operators
 ]]
 
 -- Constants:
@@ -1793,6 +1795,94 @@ function IrGenerator:Generate(State, Ast)
     local ConstantId = IrGenerator:NewConstant(State, Ast.Value)
 
     return "=" .. ConstantId
+  elseif Ast.Kind == "BinaryExpression" then
+    local Left = IrGenerator:Generate(State, Ast.Left)
+    local Right = IrGenerator:Generate(State, Ast.Right)
+
+    local Instructions = {
+      ["+"] = "add",
+      ["-"] = "sub",
+      ["*"] = "mul",
+      ["/"] = "div",
+      ["%"] = "mod",
+      ["&"] = "band",
+      ["|"] = "bor",
+      ["^"] = "bxor",
+      ["<<"] = "shl",
+      [">>"] = "shr",
+      ["=="] = "eq",
+      ["!="] = "neq",
+      ["<"] = "lt",
+      [">"] = "gt",
+      ["<="] = "lte",
+      [">="] = "gte",
+      ["&&"] = "and",
+      ["||"] = "or",
+      ["+="] = "add",
+      ["-="] = "sub",
+      ["*="] = "mul",
+      ["/="] = "div",
+      ["%="] = "mod",
+      ["&="] = "band",
+      ["|="] = "bor",
+      ["^="] = "bxor",
+      ["<<="] = "shl",
+      [">>="] = "shr",
+    }
+
+    local Instruction = Instructions[Ast.Operator]
+    local ResultRegister = IrGenerator:NewVirtualRegister(State)
+
+    IrGenerator.Ir = {
+      "mov",
+      ResultRegister,
+      Left,
+    }
+    IrGenerator:NewIr(State)
+
+    IrGenerator.Ir = {
+      Instruction,
+      ResultRegister,
+      Right,
+    }
+    IrGenerator:NewIr(State)
+
+    return ResultRegister
+  elseif Ast.Kind == "UnaryExpression" then
+    local Value = IrGenerator:Generate(State, Ast.Value)
+
+    local Instructions = {
+      ["-"] = "neg",
+      ["!"] = "not",
+      ["~"] = "bnot",
+    }
+
+    if Ast.Operator == "+" then
+      return Value
+    end
+
+    local Instruction = Instructions[Ast.Operator]
+
+    if Instruction then
+      local ResultRegister = IrGenerator:NewVirtualRegister(State)
+
+      IrGenerator.Ir = {
+        "mov",
+        ResultRegister,
+        Value,
+      }
+      IrGenerator:NewIr(State)
+
+      IrGenerator.Ir = {
+        Instruction,
+        ResultRegister,
+      }
+      IrGenerator:NewIr(State)
+
+      return ResultRegister
+    end
+
+    Logger:Error(State, "InternalError", "Unsupported unary operator: %s", Ast.Operator)
   elseif Ast.Kind == "NumberLiteral" then
     return "#" .. tostring(Ast.Value)
   else

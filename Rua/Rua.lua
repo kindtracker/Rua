@@ -193,7 +193,7 @@ function Rua:Compile(State)
   end
 
   Rua:Desugar(State)
-  if Rua._DevMode then
+  if Rua._DevMode and State.Language ~= "c" then
     Logger:PrintTable(State.Ast)
   end
 
