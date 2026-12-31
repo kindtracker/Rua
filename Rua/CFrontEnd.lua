@@ -114,12 +114,12 @@ local Logger = _G.Logger
     Virtual register allocation: Implemented
     Variable lookup: Implemented
     Variable declaration: Implemented
-    Variable initialization: Not implemented
-    Variable assignment: Not implemented
+    Variable initialization: Implemented
+    Variable assignment: Implemented
     Number literals: Implemented
     Binary expressions: Implemented
     Unary expressions: Implemented
-    Assignment operators: Not implemented
+    Assignment operators: Implemented
     Array indexing: Not implemented
     Structure member access (.): Not implemented
     Pointer member access (->): Not implemented
@@ -1775,18 +1775,33 @@ function IrGenerator:Generate(State, Ast)
 
     return Register
   elseif Ast.Kind == "VariableAssign" then
-    local Register = IrGenerator:FindVariable(State, Ast.Name)
+    local VariableRegister = IrGenerator:FindVariable(State, Ast.Name)
     local Value = IrGenerator:Generate(State, Ast.Value)
 
-    IrGenerator.Ir = {
-      "mov",
-      Register,
-      Value,
+    local Instructions = {
+      ["="] = "mov",
+      ["+="] = "add",
+      ["-="] = "sub",
+      ["*="] = "mul",
+      ["/="] = "div",
+      ["%="] = "mod",
+      ["&="] = "band",
+      ["|="] = "bor",
+      ["^="] = "bxor",
+      ["<<="] = "shl",
+      [">>="] = "shr",
     }
 
+    local Instruction = Instructions[Ast.Operator]
+
+    IrGenerator.Ir = {
+      Instruction,
+      VariableRegister,
+      Value,
+    }
     IrGenerator:NewIr(State)
 
-    return Register
+    return VariableRegister
   elseif Ast.Kind == "Function" then
     return Ast.Value.Name
   elseif Ast.Kind == "Ident" then
@@ -1818,16 +1833,6 @@ function IrGenerator:Generate(State, Ast)
       [">="] = "gte",
       ["&&"] = "and",
       ["||"] = "or",
-      ["+="] = "add",
-      ["-="] = "sub",
-      ["*="] = "mul",
-      ["/="] = "div",
-      ["%="] = "mod",
-      ["&="] = "band",
-      ["|="] = "bor",
-      ["^="] = "bxor",
-      ["<<="] = "shl",
-      [">>="] = "shr",
     }
 
     local Instruction = Instructions[Ast.Operator]
