@@ -1712,13 +1712,13 @@ end
 function IrGenerator:NewConstant(State, Constant)
   for Id, Value in ipairs(IrGenerator.Constants) do
     if Value == Constant then
-      return "Constant" .. tostring(Id)
+      return "g_" .. tostring(Id)
     end
   end
 
   table.insert(IrGenerator.Constants, Constant)
 
-  return "Constant" .. tostring(#IrGenerator.Constants)
+  return "g_" .. tostring(#IrGenerator.Constants)
 end
 
 function IrGenerator:NewVirtualRegister(State)
@@ -1855,7 +1855,6 @@ function IrGenerator:Generate(State, Ast)
     })
 
     local ReturnRegister = IrGenerator:NewVirtualRegister(State)
-
     local ArgumentRegisters = {}
 
     for _, Argument in ipairs(Ast.Arguments) do
@@ -1880,6 +1879,8 @@ function IrGenerator:Generate(State, Ast)
     }
 
     IrGenerator:NewIr(State)
+
+    return ResultRegister
   elseif Ast.Kind == "VariableDeclaration" then
     local Register = IrGenerator:NewVirtualRegister(State)
 
@@ -1926,7 +1927,8 @@ function IrGenerator:Generate(State, Ast)
 
     return VariableRegister
   elseif Ast.Kind == "StringLiteral" then
-    local ConstantId = IrGenerator:NewConstant(State, Ast.Value)
+    local String = Ast.Value .. "\0"
+    local ConstantId = IrGenerator:NewConstant(State, String)
 
     return "=" .. ConstantId
   elseif Ast.Kind == "BinaryExpression" then
@@ -2070,8 +2072,65 @@ function IrGenerator:GenerateIr(State, TextIrGenerate)
   end
 end
 
+function TextIrGenerator:NewLine(State, ...)
+  State.TextIr = State.TextIr .. string.format(...) .. "\n"
+end
+
+function TextIrGenerator:GenerateText(State, Ir)
+  local Text = ""
+
+  for Idx, Argument in ipairs(Ir) do
+    if Idx >= 1 then
+      Text = Text .. " " .. Argument
+    end
+  end
+
+  Text = Text:sub(2)
+
+  TextIrGenerator:NewLine(State, Text)
+end
+
+function TextIrGenerator:GenerateType(State, Type)
+  local Text = Type.BaseType
+
+  Type.PointerLevel = Type.PointerLevel + #Type.ArrayDimensions
+
+  local List = {
+    unpack(Type.Specifiers),
+    unpack(Type.Qualifiers),
+    unpack(Type.StorageClasses),
+  }
+
+  for _, Name in ipairs(List) do
+    Text = Text .. " " .. Name
+  end
+
+  Text = Text .. " " .. ("*"):rep(Type.PointerLevel)
+
+  return Text
+end
+
 function TextIrGenerator:Generate(State)
   State.TextIr = ""
+
+  for Id, Value in ipairs(State.Program.Constants) do
+    TextIrGenerator:NewLine(State, '@g_%s = "%s"', Id, StringEscape(Value))
+  end
+
+  TextIrGenerator:NewLine(State, "")
+
+  for Name, Variable in pairs(State.Program.Symbols) do
+    local Type = TextIrGenerator:GenerateType(State, Variable.Type)
+    local Register = Variable.Register
+
+    TextIrGenerator:NewLine(State, "@symbol var %s = (reg=%s, type=%s)", Name, Register, Type)
+  end
+
+  TextIrGenerator:NewLine(State, "")
+
+  for _, Ir in ipairs(State.Program.Ir) do
+    TextIrGenerator:GenerateText(State, Ir)
+  end
 end
 
 return {
