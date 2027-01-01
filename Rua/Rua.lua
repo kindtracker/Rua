@@ -43,7 +43,7 @@ function StringEscape(String)
       local Byte = string.byte(Character)
 
       if Byte < 32 or Byte >= 127 or Character == "\\" or Character == '"' or Character == "%" then
-        return string.format("\\%d", Byte)
+        return string.format("\\%03d", Byte)
       end
 
       return Character

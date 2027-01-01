@@ -129,7 +129,7 @@ local Logger = _G.Logger
     Struct initialization: Not implemented
     Function declaration: Not implemented
     Function parameters: Not implemented
-    Return: Not implemented
+    Return: Implemented
     If: Not implemented
     Switch: Not implemented
     While: Not implemented
@@ -141,9 +141,9 @@ local Logger = _G.Logger
     Labels: Not implemented
 
   Text IR Generator:
-    IR instructions: Not implemented
-    Constants: Not implemented
-    Symbols: Not implemented
+    IR instructions: Implemented
+    Constants: Implemented
+    Symbols: Implemented
 
   TODO: Make & and * not unary operators
 ]]
@@ -1701,6 +1701,14 @@ function IrGenerator:Reset(State)
   IrGenerator.NextVirtualRegister = 2
 end
 
+function IrGenerator:NewComment(State, Comment)
+  IrGenerator.Ir = {
+    "Comment",
+    Comment,
+  }
+  IrGenerator:NewIr(State)
+end
+
 function IrGenerator:NewIr(State)
   IrGenerator.Ir[0] = IrGenerator.Label
 
@@ -1847,19 +1855,37 @@ function IrGenerator:GetElementWidth(State, Type)
   return IrGenerator:GetWidth(State, Type)
 end
 
+function IrGenerator:GenerateValue(State, Ast)
+  local Register, IsPointer = IrGenerator:Generate(State, Ast)
+
+  if not IsPointer then
+    return Register
+  end
+
+  local ResultRegister = IrGenerator:NewVirtualRegister(State)
+
+  IrGenerator.Ir = {
+    "ldr",
+    ResultRegister,
+    Register,
+  }
+  IrGenerator:NewIr(State)
+
+  return ResultRegister
+end
+
 function IrGenerator:Generate(State, Ast)
+  IrGenerator:NewComment(State, Ast.Kind)
+
   if Ast.Kind == "FunctionCall" then
-    local FunctionPointer = IrGenerator:Generate(State, {
-      Kind = "Function",
-      Value = Ast.Name,
-    })
+    local FunctionPointer = IrGenerator:Generate(State, Ast.Name)
 
     local ReturnRegister = IrGenerator:NewVirtualRegister(State)
     local ArgumentRegisters = {}
 
     for _, Argument in ipairs(Ast.Arguments) do
       local Register = IrGenerator:NewVirtualRegister(State)
-      local Value = IrGenerator:Generate(State, Argument)
+      local Value, IsPointer = IrGenerator:GenerateValue(State, Argument)
 
       IrGenerator.Ir = {
         "mov",
@@ -1894,7 +1920,7 @@ function IrGenerator:Generate(State, Ast)
     }
 
     if Ast.Value then
-      local Value = IrGenerator:Generate(State, Ast.Value)
+      local Value = IrGenerator:GenerateValue(State, Ast.Value)
 
       IrGenerator.Ir = {
         "mov",
@@ -1907,7 +1933,7 @@ function IrGenerator:Generate(State, Ast)
 
     return Register
   elseif Ast.Kind == "VariableAssign" then
-    local Value = IrGenerator:Generate(State, Ast.Value)
+    local Value = IrGenerator:GenerateValue(State, Ast.Value)
     local Variable, IsPointer = IrGenerator:FindVariable(State, Ast.Name)
     local VariableRegister = Variable.Register
 
@@ -1923,17 +1949,22 @@ function IrGenerator:Generate(State, Ast)
     return Ast.Value.Name
   elseif Ast.Kind == "Ident" then
     local Variable = IrGenerator:FindVariable(State, Ast)
-    local VariableRegister = Variable.Register
 
-    return VariableRegister
+    if Variable then
+      local VariableRegister = Variable.Register
+
+      return VariableRegister
+    else
+      return Ast.Name
+    end
   elseif Ast.Kind == "StringLiteral" then
     local String = Ast.Value .. "\0"
     local ConstantId = IrGenerator:NewConstant(State, String)
 
     return ConstantId
   elseif Ast.Kind == "BinaryExpression" then
-    local Left = IrGenerator:Generate(State, Ast.Left)
-    local Right = IrGenerator:Generate(State, Ast.Right)
+    local Left = IrGenerator:GenerateValue(State, Ast.Left)
+    local Right = IrGenerator:GenerateValue(State, Ast.Right)
 
     local Instructions = {
       ["+"] = "add",
@@ -1975,7 +2006,7 @@ function IrGenerator:Generate(State, Ast)
 
     return ResultRegister
   elseif Ast.Kind == "UnaryExpression" then
-    local Value = IrGenerator:Generate(State, Ast.Value)
+    local Value = IrGenerator:GenerateValue(State, Ast.Value)
 
     local Instructions = {
       ["-"] = "neg",
@@ -2018,7 +2049,7 @@ function IrGenerator:Generate(State, Ast)
   elseif Ast.Kind == "IndexExpression" then
     local Object = IrGenerator:FindVariable(State, Ast.Object)
     local Width = IrGenerator:GetElementWidth(State, Object.Type)
-    local IndexRegister = IrGenerator:Generate(State, Ast.Index)
+    local IndexRegister = IrGenerator:GenerateValue(State, Ast.Index)
     local OffsetRegister = IrGenerator:NewVirtualRegister(State)
     local PointerRegister = IrGenerator:NewVirtualRegister(State)
 
@@ -2051,6 +2082,14 @@ function IrGenerator:Generate(State, Ast)
     IrGenerator:NewIr(State)
 
     return PointerRegister, true
+  elseif Ast.Kind == "Return" then
+    local Value = IrGenerator:GenerateValue(State, Ast.Value)
+
+    IrGenerator.Ir = {
+      "ret",
+      Value,
+    }
+    IrGenerator:NewIr(State)
   else
     Logger:Error(State, "InternalError", "Couldn't find a handler for %s", Ast.Kind or "unknown")
   end
@@ -2079,11 +2118,16 @@ end
 function TextIrGenerator:GenerateText(State, Ir)
   local Text = "  "
 
-  Text = Text .. Ir[1]
-  Text = Text .. "("
-  Text = Text .. table.concat(Ir, ", ", 2)
-  Text = Text .. ")"
-  Text = Text .. ";"
+  if Ir[1] == "Comment" then
+    Text = Text .. "// "
+    Text = Text .. Ir[2]
+  else
+    Text = Text .. Ir[1]
+    Text = Text .. "("
+    Text = Text .. table.concat(Ir, ", ", 2)
+    Text = Text .. ")"
+    Text = Text .. ";"
+  end
 
   TextIrGenerator:NewLine(State, Text)
 end
@@ -2128,7 +2172,7 @@ function TextIrGenerator:Generate(State)
     local Register = Variable.Register
     local Text = ""
 
-    Text = Text .. "static "
+    Text = Text .. "extern "
     Text = Text .. "%s = (reg=%s, type=%s)"
     Text = Text .. ";"
 
