@@ -42,7 +42,7 @@ function StringEscape(String)
     String:gsub(".", function(Character)
       local Byte = string.byte(Character)
 
-      if Byte < 32 or Byte >= 127 or Character == "\\" or Character == '"' then
+      if Byte < 32 or Byte >= 127 or Character == "\\" or Character == '"' or Character == "%" then
         return string.format("\\%d", Byte)
       end
 
@@ -216,7 +216,7 @@ function Rua:Compile(State)
   if Rua._DevMode then
     Logger:PrintTable(State.Program.Ir)
 
-    local IrFile = io.open("Dev/Ir", "w")
+    local IrFile = io.open("Dev/Ir.c", "w")
 
     IrFile:write(State.TextIr)
     IrFile:close()

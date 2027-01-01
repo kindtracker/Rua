@@ -1726,7 +1726,7 @@ function IrGenerator:NewVirtualRegister(State)
 
   IrGenerator.NextVirtualRegister = Register + 2
 
-  return "r" .. Register
+  return "v_r" .. Register
 end
 
 function IrGenerator:FindVariable(State, Ast)
@@ -1930,7 +1930,7 @@ function IrGenerator:Generate(State, Ast)
     local String = Ast.Value .. "\0"
     local ConstantId = IrGenerator:NewConstant(State, String)
 
-    return "=" .. ConstantId
+    return ConstantId
   elseif Ast.Kind == "BinaryExpression" then
     local Left = IrGenerator:Generate(State, Ast.Left)
     local Right = IrGenerator:Generate(State, Ast.Right)
@@ -2010,11 +2010,11 @@ function IrGenerator:Generate(State, Ast)
 
     Logger:Error(State, "InternalError", "Unsupported unary operator: %s", Ast.Operator)
   elseif Ast.Kind == "NumberLiteral" then
-    return "#" .. tostring(Ast.Value)
+    return tostring(Ast.Value)
   elseif Ast.Kind == "CharacterLiteral" then
     local Character = string.byte(Ast.Value)
 
-    return "#" .. tostring(Character)
+    return tostring(Character)
   elseif Ast.Kind == "IndexExpression" then
     local Object = IrGenerator:FindVariable(State, Ast.Object)
     local Width = IrGenerator:GetElementWidth(State, Object.Type)
@@ -2077,15 +2077,13 @@ function TextIrGenerator:NewLine(State, ...)
 end
 
 function TextIrGenerator:GenerateText(State, Ir)
-  local Text = ""
+  local Text = "  "
 
-  for Idx, Argument in ipairs(Ir) do
-    if Idx >= 1 then
-      Text = Text .. " " .. Argument
-    end
-  end
-
-  Text = Text:sub(2)
+  Text = Text .. Ir[1]
+  Text = Text .. "("
+  Text = Text .. table.concat(Ir, ", ", 2)
+  Text = Text .. ")"
+  Text = Text .. ";"
 
   TextIrGenerator:NewLine(State, Text)
 end
@@ -2114,7 +2112,13 @@ function TextIrGenerator:Generate(State)
   State.TextIr = ""
 
   for Id, Value in ipairs(State.Program.Constants) do
-    TextIrGenerator:NewLine(State, '@g_%s = "%s"', Id, StringEscape(Value))
+    local Text = ""
+
+    Text = Text .. "const "
+    Text = Text .. 'g_%s = "%s"'
+    Text = Text .. ";"
+
+    TextIrGenerator:NewLine(State, Text, Id, StringEscape(Value))
   end
 
   TextIrGenerator:NewLine(State, "")
@@ -2122,11 +2126,18 @@ function TextIrGenerator:Generate(State)
   for Name, Variable in pairs(State.Program.Symbols) do
     local Type = TextIrGenerator:GenerateType(State, Variable.Type)
     local Register = Variable.Register
+    local Text = ""
 
-    TextIrGenerator:NewLine(State, "@symbol var %s = (reg=%s, type=%s)", Name, Register, Type)
+    Text = Text .. "static "
+    Text = Text .. "%s = (reg=%s, type=%s)"
+    Text = Text .. ";"
+
+    TextIrGenerator:NewLine(State, Text, Name, Register, Type)
   end
 
   TextIrGenerator:NewLine(State, "")
+
+  TextIrGenerator:NewLine(State, "_start_payload:")
 
   for _, Ir in ipairs(State.Program.Ir) do
     TextIrGenerator:GenerateText(State, Ir)
