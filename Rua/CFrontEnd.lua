@@ -1730,13 +1730,13 @@ function IrGenerator:NewVirtualRegister(State)
 end
 
 function IrGenerator:FindVariable(State, Ast)
-  if Ast.Kind == "IndexExpression" then
-    local Variable = IrGenerator:Generate(State, Ast)
+  if not TableHasString({ "Ident" }, Ast.Kind) then
+    local Variable, IsPointer = IrGenerator:Generate(State, Ast)
 
     return {
       Type = "Expression",
       Register = Variable,
-    }
+    }, IsPointer
   end
 
   local Name = Ast.Name or Ast
@@ -1907,30 +1907,14 @@ function IrGenerator:Generate(State, Ast)
     return Register
   elseif Ast.Kind == "VariableAssign" then
     local Value = IrGenerator:Generate(State, Ast.Value)
-
-    if Ast.Name.Kind == "IndexExpression" then
-      local Address = IrGenerator:Generate(State, Ast.Name)
-
-      IrGenerator.Ir = {
-        "str",
-        Address,
-        Value,
-      }
-
-      IrGenerator:NewIr(State)
-
-      return Address
-    end
-
-    local Variable = IrGenerator:FindVariable(State, Ast.Name)
+    local Variable, IsPointer = IrGenerator:FindVariable(State, Ast.Name)
     local VariableRegister = Variable.Register
 
     IrGenerator.Ir = {
-      "mov",
+      IsPointer and "str" or "mov",
       VariableRegister,
       Value,
     }
-
     IrGenerator:NewIr(State)
 
     return VariableRegister
@@ -2064,7 +2048,7 @@ function IrGenerator:Generate(State, Ast)
     }
     IrGenerator:NewIr(State)
 
-    return PointerRegister
+    return PointerRegister, true
   else
     Logger:Error(State, "InternalError", "Couldn't find a handler for %s", Ast.Kind or "unknown")
   end
